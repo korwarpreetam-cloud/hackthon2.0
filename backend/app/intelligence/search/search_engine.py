@@ -747,10 +747,15 @@ class IntelligenceSearchService:
             search_modes=[m.value for m in SearchMode],
         )
 
-    def get_suggestions(self, query: str) -> SearchSuggestionsResponse:
+    def get_suggestions(
+        self,
+        query: str,
+        caller_role: str = "INTERNAL_USER",
+    ) -> SearchSuggestionsResponse:
         clean = query.strip()
         suggestions = []
         rec_mode = "HYBRID"
+        allowed_classes = self.access_service.get_allowed_classifications(caller_role)
 
         if clean:
             # Check projects
@@ -764,10 +769,16 @@ class IntelligenceSearchService:
                 suggestions.append(f"Decisions for {p.canonical_name} ({p.project_code})")
                 suggestions.append(f"Timeline of {p.project_code}")
 
-            # Check decisions
-            decs = self.db.query(CanonicalDecision.title).filter(
-                CanonicalDecision.title.ilike(f"%{clean}%")
-            ).limit(2).all()
+            # Check decisions (Filtered by caller authorization clearance)
+            decs = (
+                self.db.query(CanonicalDecision.title)
+                .filter(
+                    CanonicalDecision.title.ilike(f"%{clean}%"),
+                    CanonicalDecision.classification.in_(allowed_classes),
+                )
+                .limit(2)
+                .all()
+            )
             for d in decs:
                 suggestions.append(f"Evidence for '{d.title}'")
 

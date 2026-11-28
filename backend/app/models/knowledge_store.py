@@ -264,11 +264,96 @@ class KnowledgeRelationship(Base):
     lifecycle_status = Column(String(32), default="ACTIVE", nullable=False, index=True)
     effective_from = Column(DateTime(timezone=True), nullable=True)
     effective_to = Column(DateTime(timezone=True), nullable=True)
+
+    # Feature 5: Evidence-backed provenance, bitemporal & verification fields
+    organization_id = Column(String(36), default="org-acme-corp", nullable=False, index=True)
+    source_document_id = Column(
+        String(36),
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_document_version = Column(Integer, default=1, nullable=False)
+    exact_quote = Column(Text, nullable=True)
+    source_location = Column(String(255), nullable=True)
+    evidence_classification = Column(String(32), default="INTERNAL", nullable=False, index=True)
+    evidence_validation_status = Column(String(32), default="SUPPORTED", nullable=False, index=True)
+
+    valid_from = Column(DateTime(timezone=True), nullable=True, index=True)
+    valid_to = Column(DateTime(timezone=True), nullable=True, index=True)
+    recorded_at = Column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+    superseded_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
+    verification_status = Column(String(32), default="CANDIDATE", nullable=False, index=True)
+    confidence_score = Column(Float, default=0.8, nullable=False)
+    validation_reason = Column(Text, nullable=True)
+    reviewed_by_user_id = Column(String(36), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    dispute_reason = Column(Text, nullable=True)
+
+    classification = Column(String(32), default="INTERNAL", nullable=False, index=True)
+    is_restricted = Column(Boolean, default=False, nullable=False)
+
+    creation_source = Column(String(64), default="AI_EXTRACTION", nullable=False)
+    update_reason = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    # Relationships
+    evidence_links = relationship("RelationshipEvidenceLink", back_populates="relationship", cascade="all, delete-orphan")
+    review_audits = relationship("RelationshipReviewAudit", back_populates="relationship", cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("idx_kr_rel_src_tgt", "source_record_id", "target_record_id", "relationship_type"),
+        Index("idx_kr_rel_status", "verification_status", "lifecycle_status"),
+        Index("idx_kr_rel_temporal", "valid_from", "valid_to", "recorded_at"),
     )
+
+
+class RelationshipEvidenceLink(Base):
+    __tablename__ = "relationship_evidence_links"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    relationship_id = Column(
+        String(36),
+        ForeignKey("knowledge_relationships.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    evidence_id = Column(String(64), nullable=False, index=True)
+    source_document_id = Column(
+        String(36),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    quoted_text = Column(Text, nullable=False)
+    source_location = Column(String(255), nullable=True)
+    is_direct_evidence = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    relationship = relationship("KnowledgeRelationship", back_populates="evidence_links")
+
+
+class RelationshipReviewAudit(Base):
+    __tablename__ = "relationship_review_audits"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    relationship_id = Column(
+        String(36),
+        ForeignKey("knowledge_relationships.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action = Column(String(32), nullable=False, index=True)  # VERIFIED, REJECTED, DISPUTED, UPDATED
+    actor_user_id = Column(String(36), nullable=False, index=True)
+    actor_name = Column(String(255), nullable=False)
+    previous_status = Column(String(32), nullable=False)
+    new_status = Column(String(32), nullable=False)
+    review_notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    relationship = relationship("KnowledgeRelationship", back_populates="review_audits")
 
 
 class KnowledgeEvidenceLink(Base):

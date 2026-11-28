@@ -27,6 +27,12 @@ import {
   TimelineEventDTO,
   TemporalValidationReportDTO,
   HistoricalAnswerDTO,
+  GraphExploreResponse,
+  GraphPathsResponse,
+  GraphIntegrityReportDTO,
+  RelationshipReviewQueueItem,
+  RelationshipDTO,
+  GraphNodeDTO,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -184,6 +190,73 @@ class ApiClient {
 
   async getKnowledgeGraph(nodeId: string, maxDepth: number = 2): Promise<KnowledgeGraphViewDTO> {
     return this.request<KnowledgeGraphViewDTO>(`/knowledge-store/graph/${nodeId}?max_depth=${maxDepth}`);
+  }
+
+  // --- Feature 05 Knowledge Graph Integrity & Evidence-Backed Relationships ---
+  async getGraphExplore(
+    nodeId?: string,
+    depth: number = 2,
+    relType?: string,
+    verificationStatus?: string
+  ): Promise<GraphExploreResponse> {
+    const params = new URLSearchParams();
+    if (nodeId) params.set('node_id', nodeId);
+    params.set('depth', depth.toString());
+    if (relType && relType !== 'ALL') params.set('relationship_type', relType);
+    if (verificationStatus && verificationStatus !== 'ALL') params.set('verification_status', verificationStatus);
+    return this.request<GraphExploreResponse>(`/graph/explore?${params.toString()}`);
+  }
+
+  async getGraphPaths(startNodeId: string, endNodeId: string, maxDepth: number = 4): Promise<GraphPathsResponse> {
+    const params = new URLSearchParams({
+      start_node_id: startNodeId,
+      end_node_id: endNodeId,
+      max_depth: maxDepth.toString(),
+    });
+    return this.request<GraphPathsResponse>(`/graph/paths?${params.toString()}`);
+  }
+
+  async getGraphIntegrity(): Promise<GraphIntegrityReportDTO> {
+    return this.request<GraphIntegrityReportDTO>('/graph/integrity');
+  }
+
+  async getGraphReviewQueue(): Promise<RelationshipReviewQueueItem[]> {
+    return this.request<RelationshipReviewQueueItem[]>('/graph/review-queue');
+  }
+
+  async verifyGraphRelationship(relId: string, notes?: string): Promise<RelationshipDTO> {
+    return this.request<RelationshipDTO>(`/graph/relationships/${relId}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    });
+  }
+
+  async rejectGraphRelationship(relId: string, notes?: string): Promise<RelationshipDTO> {
+    return this.request<RelationshipDTO>(`/graph/relationships/${relId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    });
+  }
+
+  async disputeGraphRelationship(relId: string, disputeReason: string, notes?: string): Promise<RelationshipDTO> {
+    return this.request<RelationshipDTO>(`/graph/relationships/${relId}/dispute`, {
+      method: 'POST',
+      body: JSON.stringify({ dispute_reason: disputeReason, notes }),
+    });
+  }
+
+  async seedGraphDemo(): Promise<any> {
+    return this.request<any>('/graph/seed-demo', {
+      method: 'POST',
+    });
+  }
+
+  async getGraphEntity(entityId: string): Promise<GraphNodeDTO> {
+    return this.request<GraphNodeDTO>(`/graph/entities/${entityId}`);
+  }
+
+  async getGraphRelationship(relId: string): Promise<RelationshipDTO> {
+    return this.request<RelationshipDTO>(`/graph/relationships/${relId}`);
   }
 
   // --- Layer 5 Validation & Review Tasks ---

@@ -180,12 +180,78 @@ export interface KnowledgeRecordDTO {
   updated_at?: string | null;
 }
 
+export interface EvidenceReferenceDTO {
+  id: string;
+  evidence_id: string;
+  source_document_id: string;
+  quoted_text: string;
+  source_location?: string | null;
+  is_direct_evidence: boolean;
+  created_at: string;
+}
+
+export interface ReviewAuditDTO {
+  id: string;
+  relationship_id: string;
+  action: string;
+  actor_user_id: string;
+  actor_name: string;
+  previous_status: string;
+  new_status: string;
+  review_notes?: string | null;
+  created_at: string;
+}
+
+export interface RelationshipDTO {
+  id: string;
+  source_record_id: string;
+  source_node_type: string;
+  target_record_id: string;
+  target_node_type: string;
+  relationship_type: string;
+  confidence: number;
+  lifecycle_status: string;
+  verification_status: string;
+  organization_id: string;
+  source_document_id?: string | null;
+  source_document_version: number;
+  exact_quote?: string | null;
+  source_location?: string | null;
+  evidence_classification: string;
+  evidence_validation_status: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  recorded_at: string;
+  superseded_at?: string | null;
+  confidence_score: number;
+  validation_reason?: string | null;
+  reviewed_by_user_id?: string | null;
+  reviewed_at?: string | null;
+  dispute_reason?: string | null;
+  classification: string;
+  is_restricted: boolean;
+  creation_source: string;
+  update_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+  evidence_links: EvidenceReferenceDTO[];
+  review_audits: ReviewAuditDTO[];
+}
+
 export interface GraphNodeDTO {
   id: string;
   title: string;
-  record_type: string;
+  record_type?: string;
+  node_type?: string;
+  canonical_identifier?: string;
+  description?: string | null;
+  classification?: string;
   lifecycle_status: string;
   validation_status: string;
+  project_id?: string | null;
+  aliases?: string[];
+  attributes?: Record<string, any>;
+  created_at?: string | null;
 }
 
 export interface GraphEdgeDTO {
@@ -194,6 +260,10 @@ export interface GraphEdgeDTO {
   target_record_id: string;
   relationship_type: string;
   confidence: number;
+  verification_status?: string;
+  exact_quote?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
 }
 
 export interface KnowledgeGraphViewDTO {
@@ -201,6 +271,75 @@ export interface KnowledgeGraphViewDTO {
   nodes: GraphNodeDTO[];
   edges: GraphEdgeDTO[];
   depth_reached: number;
+}
+
+export interface GraphExploreResponse {
+  nodes: GraphNodeDTO[];
+  relationships: RelationshipDTO[];
+  total_nodes: number;
+  total_relationships: number;
+  start_node_id?: string | null;
+  depth: number;
+}
+
+export interface PathHopDTO {
+  source_node: GraphNodeDTO;
+  relationship: RelationshipDTO;
+  target_node: GraphNodeDTO;
+  hop_index: number;
+  evidence_summary: string;
+}
+
+export interface GraphPathDTO {
+  start_node_id: string;
+  end_node_id: string;
+  path_length: number;
+  hops: PathHopDTO[];
+  overall_confidence: number;
+  is_verified_path: boolean;
+}
+
+export interface GraphPathsResponse {
+  paths: GraphPathDTO[];
+  total_paths_found: number;
+  search_depth: number;
+}
+
+export interface IntegrityIssueDTO {
+  id: string;
+  category: string;
+  severity: string;
+  issue_type: string;
+  relationship_id?: string | null;
+  source_node_id?: string | null;
+  target_node_id?: string | null;
+  description: string;
+  suggested_remediation: string;
+  detected_at: string;
+}
+
+export interface GraphIntegrityReportDTO {
+  total_relationships: number;
+  verified_count: number;
+  inferred_count: number;
+  requires_review_count: number;
+  disputed_count: number;
+  rejected_count: number;
+  superseded_count: number;
+  missing_evidence_count: number;
+  orphaned_edges_count: number;
+  cycles_detected_count: number;
+  overall_integrity_score: number;
+  issues: IntegrityIssueDTO[];
+  generated_at: string;
+}
+
+export interface RelationshipReviewQueueItem {
+  relationship: RelationshipDTO;
+  source_node?: GraphNodeDTO | null;
+  target_node?: GraphNodeDTO | null;
+  flag_reason: string;
+  days_in_queue: number;
 }
 
 export interface DecisionIntelligenceDTO {

@@ -267,3 +267,15 @@ def get_project_decisions_alias(
     svc = DecisionManagementService(db)
     caller_role = current_user.get("role", "INTERNAL_USER")
     return svc.get_project_decisions(project_id=project_id, caller_role=caller_role)
+
+
+@router.get("/{decision_id}/relationships")
+def get_decision_relationships_endpoint(
+    decision_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user_or_dev),
+):
+    """Returns evidence-backed graph relationships for a decision."""
+    from backend.app.graph.graph_service import GraphManagementService
+    svc = GraphManagementService(db)
+    return svc.get_entity_relationships(decision_id)

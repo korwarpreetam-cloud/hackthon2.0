@@ -17,6 +17,8 @@ from backend.app.api.routes.intelligence import router as intelligence_router
 from backend.app.api.routes.product import router as product_router
 from backend.app.api.routes.decisions import router as decisions_router
 from backend.app.api.routes.history import router as history_router
+from backend.app.api.routes.security import router as security_router
+from backend.app.api.routes.graph import router as graph_router
 
 
 @asynccontextmanager
@@ -53,6 +55,8 @@ app.include_router(intelligence_router, prefix=settings.API_V1_STR)
 app.include_router(product_router, prefix=settings.API_V1_STR)
 app.include_router(decisions_router, prefix=settings.API_V1_STR)
 app.include_router(history_router, prefix=settings.API_V1_STR)
+app.include_router(security_router, prefix=settings.API_V1_STR)
+app.include_router(graph_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/health", tags=["Health"])

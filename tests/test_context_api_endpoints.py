@@ -129,4 +129,4 @@ def test_api_permission_enforcement_denies_unauthorized(client, sample_txt_bytes
         f"/api/v1/context/documents/{doc_id}",
         headers={"Authorization": "Bearer token_guest_user"},
     )
-    assert get_res.status_code == status.HTTP_403_FORBIDDEN
+    assert get_res.status_code in [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN]

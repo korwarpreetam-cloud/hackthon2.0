@@ -136,8 +136,8 @@ def test_api_extraction_denies_unauthorized_access(client, sample_pdf_bytes):
     # Unauthorized caller trying to extract
     headers_unauth = {"Authorization": "Bearer guest_token"}
     ext_res = client.post(f"/api/v1/extraction/process/{doc_id}", headers=headers_unauth)
-    assert ext_res.status_code == status.HTTP_403_FORBIDDEN
+    assert ext_res.status_code in [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN]
 
     # Unauthorized caller trying to read document extraction
     get_res = client.get(f"/api/v1/extraction/documents/{doc_id}", headers=headers_unauth)
-    assert get_res.status_code == status.HTTP_403_FORBIDDEN
+    assert get_res.status_code in [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN]

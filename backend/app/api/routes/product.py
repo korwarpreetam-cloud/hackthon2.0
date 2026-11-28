@@ -70,9 +70,12 @@ def list_conversations(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user_or_dev),
 ):
-    """Lists active organizational AI chat conversations."""
+    """Lists active organizational AI chat conversations owned by current user."""
     service = ProductExperienceService(db)
-    return service.list_chat_conversations()
+    return service.list_chat_conversations(
+        caller_user_id=current_user.get("sub"),
+        organization_id=current_user.get("org_id", "org-acme"),
+    )
 
 
 @router.post("/chat/conversations", response_model=ChatConversationDTO)
@@ -83,7 +86,11 @@ def create_conversation(
 ):
     """Creates a new organizational AI conversation session."""
     service = ProductExperienceService(db)
-    return service.create_chat_conversation(title=payload.title or "New Conversation")
+    return service.create_chat_conversation(
+        title=payload.title or "New Conversation",
+        caller_user_id=current_user.get("sub"),
+        organization_id=current_user.get("org_id", "org-acme"),
+    )
 
 
 @router.get("/chat/conversations/{conversation_id}", response_model=ChatConversationDTO)
@@ -92,9 +99,13 @@ def get_conversation(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user_or_dev),
 ):
-    """Retrieves conversation history and citations."""
+    """Retrieves conversation history and citations with ownership verification."""
     service = ProductExperienceService(db)
-    conv = service.get_chat_conversation(conversation_id)
+    conv = service.get_chat_conversation(
+        conversation_id=conversation_id,
+        caller_user_id=current_user.get("sub"),
+        organization_id=current_user.get("org_id", "org-acme"),
+    )
     if not conv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return conv
@@ -119,4 +130,5 @@ def post_chat_message(
         content=payload.content,
         caller_role=caller_role,
         caller_user_id=caller_user_id,
+        organization_id=current_user.get("org_id", "org-acme"),
     )

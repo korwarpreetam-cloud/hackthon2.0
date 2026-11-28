@@ -35,6 +35,7 @@ from backend.app.product.schemas import (
     ChatMessageDTO,
     ChatConversationDTO,
 )
+from backend.app.models.security import ChatConversation, ChatHistoryMessage, UserAccount
 from backend.app.intelligence.intelligence_service import IntelligenceService
 from backend.app.intelligence.schemas import IntelligenceQueryRequest
 
@@ -389,24 +390,140 @@ class ProductExperienceService:
         _READ_NOTIFICATIONS.add(notification_id)
         return True
 
-    # Chat conversation sessions
-    def list_chat_conversations(self) -> List[ChatConversationDTO]:
-        return list(_CHAT_CONVERSATIONS.values())
-
-    def create_chat_conversation(self, title: str = "New Conversation") -> ChatConversationDTO:
-        cid = str(uuid.uuid4())
-        conv = ChatConversationDTO(
-            conversation_id=cid,
-            title=title,
+    # Database-backed permission-aware chat conversation sessions
+    def _ensure_user_account(self, caller_user_id: Optional[str]) -> str:
+        uid = caller_user_id or "usr-default-chat"
+        # Check if exists
+        user = self.db.query(UserAccount).filter((UserAccount.id == uid) | (UserAccount.username == uid)).first()
+        if user:
+            return user.id
+        # Create minimal fallback user account
+        new_u = UserAccount(
+            id=uid if uid.startswith("usr-") else f"usr-{uid}",
+            username=uid,
+            email=f"{uid}@acme.corp",
+            password_hash="dev_dummy_hash",
+            full_name="Default Chat User",
+            role="EMPLOYEE",
+            organization_id="org-acme",
+            is_active=True,
+            custom_permissions=[],
+            denied_permissions=[],
+            metadata_json={},
             created_at=utc_now(),
             updated_at=utc_now(),
+        )
+        self.db.add(new_u)
+        self.db.commit()
+        return new_u.id
+
+    def list_chat_conversations(
+        self,
+        caller_user_id: Optional[str] = None,
+        organization_id: str = "org-acme-corp",
+    ) -> List[ChatConversationDTO]:
+        org_filter = [organization_id]
+        if organization_id in ["org-acme", "org-acme-corp"]:
+            org_filter = ["org-acme", "org-acme-corp"]
+
+        query = self.db.query(ChatConversation).filter(
+            ChatConversation.is_archived == False,
+            ChatConversation.organization_id.in_(org_filter),
+        )
+        if caller_user_id:
+            user = self.db.query(UserAccount).filter((UserAccount.id == caller_user_id) | (UserAccount.username == caller_user_id)).first()
+            target_uid = user.id if user else caller_user_id
+            query = query.filter(ChatConversation.user_id == target_uid)
+
+        conversations = query.order_by(ChatConversation.updated_at.desc()).all()
+        result: List[ChatConversationDTO] = []
+        for conv in conversations:
+            msg_dtos = [
+                ChatMessageDTO(
+                    id=m.id,
+                    role=m.sender_type.lower(),
+                    content=m.content,
+                    timestamp=m.created_at,
+                    uncertainty_status=m.uncertainty_status,
+                    evidence_citations=m.citations_json or [],
+                )
+                for m in conv.messages
+            ]
+            result.append(
+                ChatConversationDTO(
+                    conversation_id=conv.id,
+                    title=conv.title,
+                    created_at=conv.created_at,
+                    updated_at=conv.updated_at,
+                    messages=msg_dtos,
+                )
+            )
+        return result
+
+    def create_chat_conversation(
+        self,
+        title: str = "New Conversation",
+        caller_user_id: Optional[str] = None,
+        organization_id: str = "org-acme",
+    ) -> ChatConversationDTO:
+        resolved_uid = self._ensure_user_account(caller_user_id)
+        cid = str(uuid.uuid4())
+        conv = ChatConversation(
+            id=cid,
+            user_id=resolved_uid,
+            organization_id=organization_id,
+            title=title,
+            is_archived=False,
+            created_at=utc_now(),
+            updated_at=utc_now(),
+        )
+        self.db.add(conv)
+        self.db.commit()
+        return ChatConversationDTO(
+            conversation_id=conv.id,
+            title=conv.title,
+            created_at=conv.created_at,
+            updated_at=conv.updated_at,
             messages=[],
         )
-        _CHAT_CONVERSATIONS[cid] = conv
-        return conv
 
-    def get_chat_conversation(self, conversation_id: str) -> Optional[ChatConversationDTO]:
-        return _CHAT_CONVERSATIONS.get(conversation_id)
+    def get_chat_conversation(
+        self,
+        conversation_id: str,
+        caller_user_id: Optional[str] = None,
+        organization_id: str = "org-acme",
+    ) -> Optional[ChatConversationDTO]:
+        query = self.db.query(ChatConversation).filter(
+            ChatConversation.id == conversation_id,
+            ChatConversation.organization_id == organization_id,
+        )
+        if caller_user_id:
+            user = self.db.query(UserAccount).filter((UserAccount.id == caller_user_id) | (UserAccount.username == caller_user_id)).first()
+            if user and user.role.upper() not in ["ADMIN"]:
+                query = query.filter(ChatConversation.user_id == user.id)
+
+        conv = query.first()
+        if not conv:
+            return None
+
+        msg_dtos = [
+            ChatMessageDTO(
+                id=m.id,
+                role=m.sender_type.lower(),
+                content=m.content,
+                timestamp=m.created_at,
+                uncertainty_status=m.uncertainty_status,
+                evidence_citations=m.citations_json or [],
+            )
+            for m in conv.messages
+        ]
+        return ChatConversationDTO(
+            conversation_id=conv.id,
+            title=conv.title,
+            created_at=conv.created_at,
+            updated_at=conv.updated_at,
+            messages=msg_dtos,
+        )
 
     def post_chat_message(
         self,
@@ -414,25 +531,36 @@ class ProductExperienceService:
         content: str,
         caller_role: str = "INTERNAL_USER",
         caller_user_id: Optional[str] = None,
+        organization_id: str = "org-acme",
     ) -> ChatMessageDTO:
-        """
-        Processes a chat query through Layer 7 Contextual Answering, records
-        user and assistant turns in the conversation session, and returns the response.
-        """
-        conv = _CHAT_CONVERSATIONS.get(conversation_id)
+        resolved_uid = self._ensure_user_account(caller_user_id)
+        conv = self.db.query(ChatConversation).filter(ChatConversation.id == conversation_id).first()
         if not conv:
-            conv = self.create_chat_conversation(title=content[:40] + ("..." if len(content) > 40 else ""))
+            conv = ChatConversation(
+                id=conversation_id,
+                user_id=resolved_uid,
+                organization_id=organization_id,
+                title=content[:36] + ("..." if len(content) > 36 else ""),
+                created_at=utc_now(),
+                updated_at=utc_now(),
+            )
+            self.db.add(conv)
+            self.db.commit()
 
-        # 1. User turn
-        user_msg = ChatMessageDTO(
+        # 1. User turn (persisted)
+        user_msg = ChatHistoryMessage(
             id=str(uuid.uuid4()),
-            role="user",
+            conversation_id=conv.id,
+            sender_type="USER",
+            sender_user_id=resolved_uid,
             content=content,
-            timestamp=utc_now(),
+            citations_json=[],
+            uncertainty_status="CONFIDENTLY_SUPPORTED",
+            created_at=utc_now(),
         )
-        conv.messages.append(user_msg)
+        self.db.add(user_msg)
 
-        # 2. Layer 7 Answering execution
+        # 2. Layer 7 Answering execution with caller permissions
         req = IntelligenceQueryRequest(query_text=content)
         intel_resp = self.intelligence_service.execute_query(
             request=req,
@@ -440,21 +568,30 @@ class ProductExperienceService:
             caller_user_id=caller_user_id,
         )
 
-        # 3. Assistant turn with citations and uncertainty
-        assistant_msg = ChatMessageDTO(
+        # 3. Assistant turn with citations (persisted)
+        citations_data = [c.dict() if hasattr(c, "dict") else c for c in intel_resp.evidence_citations]
+        assistant_msg = ChatHistoryMessage(
             id=str(uuid.uuid4()),
-            role="assistant",
+            conversation_id=conv.id,
+            sender_type="ASSISTANT",
+            sender_user_id=None,
             content=intel_resp.answer,
-            timestamp=utc_now(),
+            citations_json=citations_data,
+            uncertainty_status=intel_resp.uncertainty_status.value if hasattr(intel_resp.uncertainty_status, "value") else str(intel_resp.uncertainty_status),
+            created_at=utc_now(),
+        )
+        self.db.add(assistant_msg)
+        conv.updated_at = utc_now()
+        self.db.commit()
+
+        return ChatMessageDTO(
+            id=assistant_msg.id,
+            role="assistant",
+            content=assistant_msg.content,
+            timestamp=assistant_msg.created_at,
             interpreted_intent=intel_resp.interpreted_intent,
             uncertainty_status=intel_resp.uncertainty_status,
             evidence_citations=intel_resp.evidence_citations,
             structured_results=intel_resp.structured_results,
             unresolved_questions=intel_resp.unresolved_questions,
         )
-        conv.messages.append(assistant_msg)
-        conv.updated_at = utc_now()
-        if len(conv.messages) == 2:
-            conv.title = content[:36] + ("..." if len(content) > 36 else "")
-
-        return assistant_msg

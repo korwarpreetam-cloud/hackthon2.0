@@ -214,7 +214,8 @@ def get_search_suggestions(
 ):
     """Returns search completion suggestions and recommended search mode for a query prefix."""
     search_svc = IntelligenceSearchService(db)
-    return search_svc.get_suggestions(query=q)
+    caller_role = current_user.get("role", "INTERNAL_USER")
+    return search_svc.get_suggestions(query=q, caller_role=caller_role)
 
 
 @router.post("/search/saved", response_model=SavedSearchDTO, status_code=status.HTTP_201_CREATED)

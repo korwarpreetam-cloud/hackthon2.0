@@ -59,6 +59,8 @@ from backend.app.models.knowledge_store import (
     KnowledgeEvent,
     KnowledgeRationale,
     KnowledgeRelationship,
+    RelationshipEvidenceLink,
+    RelationshipReviewAudit,
     KnowledgeEvidenceLink,
     KnowledgeValidationLink,
     KnowledgeConflict,
@@ -68,6 +70,12 @@ from backend.app.models.knowledge_store import (
 from backend.app.models.saved_search import SavedSearch
 from backend.app.models.decision_history import DecisionHistory
 from backend.app.models.temporal import TemporalFact
+from backend.app.models.security import (
+    UserAccount,
+    SecurityAuditLog,
+    ChatConversation,
+    ChatHistoryMessage,
+)
 
 __all__ = [
     "Document",
@@ -131,4 +139,8 @@ __all__ = [
     "SavedSearch",
     "DecisionHistory",
     "TemporalFact",
+    "UserAccount",
+    "SecurityAuditLog",
+    "ChatConversation",
+    "ChatHistoryMessage",
 ]

@@ -88,7 +88,7 @@ class PermissionContextResolver:
         """
         if policy.is_quarantined:
             # Quarantined documents are accessible ONLY to system admin
-            if caller_auth and caller_auth.get("role") in ["admin", "developer", "service"]:
+            if caller_auth and (caller_auth.get("role") or "").lower() in ["admin", "developer", "service", "system"]:
                 return True
             return False
 
@@ -99,12 +99,12 @@ class PermissionContextResolver:
             # Unauthenticated caller has zero access to non-public documents
             return False
 
-        caller_role = caller_auth.get("role", "")
-        caller_user_id = caller_auth.get("sub", "")
+        caller_role = (caller_auth.get("role") or "").lower()
+        caller_user_id = str(caller_auth.get("sub") or "")
         caller_dept = caller_auth.get("department", "")
 
         # Service / Admin / Developer bypass for backend pipelines
-        if caller_role in ["admin", "developer", "service"]:
+        if caller_role in ["admin", "developer", "service", "system"]:
             return True
 
         # Check explicit user whitelist
@@ -112,7 +112,8 @@ class PermissionContextResolver:
             return True
 
         # Check role whitelist
-        if policy.allowed_roles and caller_role in policy.allowed_roles:
+        allowed_roles_lower = [r.lower() for r in (policy.allowed_roles or [])]
+        if allowed_roles_lower and caller_role in allowed_roles_lower:
             return True
 
         # Check department whitelist
