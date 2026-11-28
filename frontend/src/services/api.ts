@@ -20,6 +20,13 @@ import {
   DecisionDashboardMetricsDTO,
   DecisionHistoryItemDTO,
   DecisionEvidenceItemDTO,
+  TemporalFactDTO,
+  BitemporalQueryResponse,
+  HistoricalComparisonResponse,
+  EntityHistoricalStateDTO,
+  TimelineEventDTO,
+  TemporalValidationReportDTO,
+  HistoricalAnswerDTO,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -359,6 +366,79 @@ class ApiClient {
     return this.request<DecisionDetailResponseDTO>('/decisions', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Feature 03: Temporal Knowledge and Historical Reconstruction ---
+  async getHistory(params: {
+    valid_at?: string;
+    known_at?: string;
+    subject_entity_id?: string;
+    subject_type?: string;
+    predicate?: string;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<BitemporalQueryResponse> {
+    const sp = new URLSearchParams();
+    if (params.valid_at) sp.append('valid_at', params.valid_at);
+    if (params.known_at) sp.append('known_at', params.known_at);
+    if (params.subject_entity_id) sp.append('subject_entity_id', params.subject_entity_id);
+    if (params.subject_type) sp.append('subject_type', params.subject_type);
+    if (params.predicate) sp.append('predicate', params.predicate);
+    if (params.limit) sp.append('limit', params.limit.toString());
+    if (params.offset) sp.append('offset', params.offset.toString());
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return this.request<BitemporalQueryResponse>(`/history${qs}`);
+  }
+
+  async compareHistoricalDates(
+    dateA: string,
+    dateB: string,
+    mode: 'VALID_TIME' | 'TRANSACTION_TIME' | 'BITEMPORAL' = 'VALID_TIME',
+    knownAt?: string,
+    subjectEntityId?: string
+  ): Promise<HistoricalComparisonResponse> {
+    const sp = new URLSearchParams({
+      date_a: dateA,
+      date_b: dateB,
+      mode: mode,
+    });
+    if (knownAt) sp.append('known_at', knownAt);
+    if (subjectEntityId) sp.append('subject_entity_id', subjectEntityId);
+    return this.request<HistoricalComparisonResponse>(`/history/compare?${sp.toString()}`);
+  }
+
+  async getEntityHistoricalState(
+    entityId: string,
+    validAt?: string,
+    knownAt?: string
+  ): Promise<EntityHistoricalStateDTO> {
+    const sp = new URLSearchParams();
+    if (validAt) sp.append('valid_at', validAt);
+    if (knownAt) sp.append('known_at', knownAt);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return this.request<EntityHistoricalStateDTO>(`/history/entities/${entityId}${qs}`);
+  }
+
+  async getEntityTimeline(entityId: string): Promise<TimelineEventDTO[]> {
+    return this.request<TimelineEventDTO[]>(`/history/entities/${entityId}/changes`);
+  }
+
+  async validateTemporalConsistency(subjectEntityId?: string): Promise<TemporalValidationReportDTO> {
+    const qs = subjectEntityId ? `?subject_entity_id=${encodeURIComponent(subjectEntityId)}` : '';
+    return this.request<TemporalValidationReportDTO>(`/history/validate${qs}`);
+  }
+
+  async seedDemoHistory(): Promise<{ status: string; project_id: string; facts_seeded: number }> {
+    return this.request<{ status: string; project_id: string; facts_seeded: number }>('/history/seed-demo', {
+      method: 'POST',
+    });
+  }
+
+  async askHistoricalQuestion(queryText: string, subjectEntityId?: string): Promise<HistoricalAnswerDTO> {
+    return this.request<HistoricalAnswerDTO>('/history/ask', {
+      method: 'POST',
+      body: JSON.stringify({ query_text: queryText, subject_entity_id: subjectEntityId }),
     });
   }
 }

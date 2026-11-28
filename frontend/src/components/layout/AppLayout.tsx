@@ -18,6 +18,7 @@ import {
   Building2,
   ExternalLink,
   ChevronDown,
+  History as HistoryIcon,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { path: '/search', label: 'Intelligence Search', icon: Search },
   { path: '/chat', label: 'Ask Organizational AI', icon: MessageSquare },
   { path: '/decisions', label: 'Decisions', icon: Scale },
+  { path: '/history', label: 'History & Timeline', icon: HistoryIcon },
   { path: '/projects', label: 'Projects', icon: FolderGit2 },
   { path: '/organization', label: 'Organization', icon: Users },
   { path: '/graph', label: 'Knowledge Graph', icon: Network },

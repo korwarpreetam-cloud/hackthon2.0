@@ -67,6 +67,7 @@ from backend.app.models.knowledge_store import (
 )
 from backend.app.models.saved_search import SavedSearch
 from backend.app.models.decision_history import DecisionHistory
+from backend.app.models.temporal import TemporalFact
 
 __all__ = [
     "Document",
@@ -129,4 +130,5 @@ __all__ = [
     "KnowledgeReconciliationRun",
     "SavedSearch",
     "DecisionHistory",
+    "TemporalFact",
 ]

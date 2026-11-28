@@ -276,7 +276,7 @@ class DecisionManagementService:
             project_id=payload.project_id,
             department=payload.department,
             approver_id=payload.approver_id,
-            maker_entity_id=payload.approver_id,
+            maker_entity_id=None,
             authority_status=auth_outcome.value,
             decision_status=initial_status.value,
             stated_status=initial_status.value,

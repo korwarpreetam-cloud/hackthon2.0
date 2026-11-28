@@ -497,3 +497,128 @@ export interface SavedSearchDTO {
   updated_at: string;
 }
 
+// --- Feature 03: Temporal Knowledge and Historical Reconstruction ---
+export interface TemporalFactDTO {
+  id: string;
+  stable_fact_id: string;
+  subject_entity_id: string;
+  subject_type: string;
+  predicate: string;
+  object_value: string;
+  numeric_value?: number | null;
+  unit?: string | null;
+  valid_from: string;
+  valid_to?: string | null;
+  recorded_at: string;
+  superseded_at?: string | null;
+  status: string;
+  change_type: string;
+  change_reason?: string | null;
+  is_retroactive: boolean;
+  source_document_id?: string | null;
+  source_evidence_id?: string | null;
+  source_chunk_id?: string | null;
+  source_document_version?: number | null;
+  source_document_date?: string | null;
+  validation_status: string;
+  confidence_score: number;
+  classification: string;
+  created_by: string;
+  metadata_json: Record<string, any>;
+  created_at: string;
+}
+
+export interface BitemporalQueryResponse {
+  query_valid_at?: string | null;
+  query_known_at?: string | null;
+  total_count: number;
+  facts: TemporalFactDTO[];
+  as_of_summary: string;
+}
+
+export interface HistoricalComparisonItemDTO {
+  subject_entity_id: string;
+  subject_type: string;
+  predicate: string;
+  previous_value?: string | null;
+  new_value?: string | null;
+  diff_type: 'ADDED' | 'REMOVED' | 'CHANGED' | 'UNCHANGED';
+  change_date?: string | null;
+  change_reason?: string | null;
+  is_retroactive: boolean;
+  source_document_id?: string | null;
+  evidence_quote?: string | null;
+}
+
+export interface HistoricalComparisonResponse {
+  date_a: string;
+  date_b: string;
+  mode: string;
+  known_at?: string | null;
+  total_changes: number;
+  changes: HistoricalComparisonItemDTO[];
+  summary: string;
+}
+
+export interface EntityHistoricalStateDTO {
+  subject_entity_id: string;
+  subject_type: string;
+  canonical_name?: string | null;
+  as_of_valid_time?: string | null;
+  as_of_transaction_time?: string | null;
+  reconstructed_attributes: Record<string, any>;
+  active_facts: TemporalFactDTO[];
+  evidence_citations: Array<{
+    predicate: string;
+    value: string;
+    source_document_id?: string;
+    evidence_id?: string;
+    valid_from?: string;
+    recorded_at?: string;
+    verification_status?: string;
+  }>;
+  known_conflicts: string[];
+}
+
+export interface TimelineEventDTO {
+  id: string;
+  event_timestamp: string;
+  recorded_timestamp: string;
+  subject_entity_id: string;
+  subject_type: string;
+  event_type: string;
+  title: string;
+  description: string;
+  previous_value?: string | null;
+  new_value?: string | null;
+  change_reason?: string | null;
+  is_retroactive: boolean;
+  source_document_id?: string | null;
+  evidence_id?: string | null;
+  verification_status: string;
+}
+
+export interface TemporalValidationReportDTO {
+  is_temporally_consistent: boolean;
+  total_facts_inspected: number;
+  overlapping_intervals_detected: number;
+  retroactive_corrections_detected: number;
+  out_of_order_ingestions_detected: number;
+  unsupported_effective_dates_detected: number;
+  anomalies: Array<Record<string, any>>;
+}
+
+export interface HistoricalAnswerDTO {
+  query_text: string;
+  interpreted_valid_date?: string | null;
+  interpreted_known_at_date?: string | null;
+  subject_entity_id?: string | null;
+  predicate?: string | null;
+  historical_state: Record<string, any>;
+  answer_text: string;
+  uncertainty_status: string;
+  citations: Array<Record<string, any>>;
+  corrections_or_reversals: string[];
+}
+
+
