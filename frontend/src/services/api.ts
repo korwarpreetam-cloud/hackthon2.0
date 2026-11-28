@@ -1,0 +1,268 @@
+import {
+  OverviewDashboardResponse,
+  NotificationDTO,
+  ChatConversationDTO,
+  ChatMessageDTO,
+  IntelligenceResponseDTO,
+  KnowledgeRecordDTO,
+  KnowledgeGraphViewDTO,
+  DecisionIntelligenceDTO,
+  ProjectIntelligenceDTO,
+  OrganizationalEntityDTO,
+  IntelligenceSearchRequest,
+  IntelligenceSearchResponse,
+  SearchFilterOptionsDTO,
+  SearchSuggestionsResponse,
+  SavedSearchDTO,
+  SearchResultItemDTO,
+} from '../types';
+
+const API_BASE = '/api/v1';
+
+class ApiClient {
+  private role: string = 'developer';
+  private userId: string = 'dev_user';
+  private token: string = 'dev_token';
+
+  setAuth(role: string, userId: string = 'dev_user', token: string = 'dev_token') {
+    this.role = role;
+    this.userId = userId;
+    this.token = token;
+  }
+
+  getRole(): string {
+    return this.role;
+  }
+
+  getUserId(): string {
+    return this.userId;
+  }
+
+  private getHeaders(): HeadersInit {
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${this.token}`,
+      'X-User-Role': this.role,
+      'X-User-Id': this.userId,
+    };
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    const url = `${API_BASE}${endpoint}`;
+    const headers = {
+      ...this.getHeaders(),
+      ...(options.headers || {}),
+    };
+
+    const res = await fetch(url, { ...options, headers });
+    if (!res.ok) {
+      let errDetail = res.statusText;
+      try {
+        const body = await res.json();
+        if (body.detail) errDetail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      } catch (_) {}
+      throw new Error(`[HTTP ${res.status}] ${errDetail}`);
+    }
+    return res.json();
+  }
+
+  // --- Layer 8 Product Endpoints ---
+  async getOverview(): Promise<OverviewDashboardResponse> {
+    return this.request<OverviewDashboardResponse>('/product/overview');
+  }
+
+  async getNotifications(): Promise<NotificationDTO[]> {
+    return this.request<NotificationDTO[]>('/product/notifications');
+  }
+
+  async markNotificationRead(id: string): Promise<any> {
+    return this.request(`/product/notifications/${id}/read`, { method: 'POST' });
+  }
+
+  async listChatConversations(): Promise<ChatConversationDTO[]> {
+    return this.request<ChatConversationDTO[]>('/product/chat/conversations');
+  }
+
+  async createChatConversation(title: string): Promise<ChatConversationDTO> {
+    return this.request<ChatConversationDTO>('/product/chat/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    });
+  }
+
+  async getChatConversation(id: string): Promise<ChatConversationDTO> {
+    return this.request<ChatConversationDTO>(`/product/chat/conversations/${id}`);
+  }
+
+  async sendChatMessage(conversationId: string, content: string): Promise<ChatMessageDTO> {
+    return this.request<ChatMessageDTO>(`/product/chat/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+  }
+
+  // --- Layer 7 Intelligence Services ---
+  async executeIntelligenceQuery(queryText: string, projectId?: string, asOfDate?: string): Promise<IntelligenceResponseDTO> {
+    return this.request<IntelligenceResponseDTO>('/intelligence/query', {
+      method: 'POST',
+      body: JSON.stringify({
+        query_text: queryText,
+        project_id: projectId,
+        as_of_date: asOfDate,
+      }),
+    });
+  }
+
+  async getDecisionIntelligence(id: string): Promise<DecisionIntelligenceDTO> {
+    return this.request<DecisionIntelligenceDTO>(`/intelligence/decisions/${id}`);
+  }
+
+  async getProjectIntelligence(id: string): Promise<ProjectIntelligenceDTO> {
+    return this.request<ProjectIntelligenceDTO>(`/intelligence/projects/${id}`);
+  }
+
+  async getOrganizationalIntelligence(id: string): Promise<OrganizationalEntityDTO> {
+    return this.request<OrganizationalEntityDTO>(`/intelligence/organization/entities/${id}`);
+  }
+
+  async analyzeImpact(rootId: string, maxDepth: number = 2): Promise<any> {
+    return this.request(`/intelligence/impact/analyze?root_identifier=${encodeURIComponent(rootId)}&max_depth=${maxDepth}`, {
+      method: 'POST',
+    });
+  }
+
+  async discoverKnowledge(): Promise<any> {
+    return this.request('/intelligence/discover');
+  }
+
+  // --- Layer 6 Knowledge Store ---
+  async listRecords(params: {
+    record_type?: string;
+    project_id?: string;
+    lifecycle_status?: string;
+    validation_status?: string;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<KnowledgeRecordDTO[]> {
+    const query = new URLSearchParams();
+    if (params.record_type) query.set('record_type', params.record_type);
+    if (params.project_id) query.set('project_id', params.project_id);
+    if (params.lifecycle_status) query.set('lifecycle_status', params.lifecycle_status);
+    if (params.validation_status) query.set('validation_status', params.validation_status);
+    if (params.limit) query.set('limit', String(params.limit));
+    if (params.offset) query.set('offset', String(params.offset));
+    return this.request<KnowledgeRecordDTO[]>(`/knowledge-store/records?${query.toString()}`);
+  }
+
+  async getRecord(id: string): Promise<KnowledgeRecordDTO> {
+    return this.request<KnowledgeRecordDTO>(`/knowledge-store/records/${id}`);
+  }
+
+  async getRecordHistory(id: string): Promise<any[]> {
+    return this.request<any[]>(`/knowledge-store/records/${id}/history`);
+  }
+
+  async getRecordProvenance(id: string): Promise<any[]> {
+    return this.request<any[]>(`/knowledge-store/records/${id}/provenance`);
+  }
+
+  async getDecisionTimeline(id: string): Promise<any[]> {
+    return this.request<any[]>(`/knowledge-store/decisions/${id}/timeline`);
+  }
+
+  async getKnowledgeGraph(nodeId: string, maxDepth: number = 2): Promise<KnowledgeGraphViewDTO> {
+    return this.request<KnowledgeGraphViewDTO>(`/knowledge-store/graph/${nodeId}?max_depth=${maxDepth}`);
+  }
+
+  // --- Layer 5 Validation & Review Tasks ---
+  async listReviewTasks(status?: string, priority?: string): Promise<any[]> {
+    const query = new URLSearchParams();
+    if (status) query.set('status', status);
+    if (priority) query.set('priority', priority);
+    return this.request<any[]>(`/validation/review-queue?${query.toString()}`);
+  }
+
+  async assignReviewTask(reviewId: string, reviewerId: string): Promise<any> {
+    return this.request(`/validation/review/${reviewId}/assign`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewer_id: reviewerId }),
+    });
+  }
+
+  async resolveReviewTask(reviewId: string, decision: string, comments?: string): Promise<any> {
+    return this.request(`/validation/review/${reviewId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ resolution_decision: decision, comments }),
+    });
+  }
+
+  async listEvidenceVerifications(status?: string): Promise<any[]> {
+    const query = new URLSearchParams();
+    if (status) query.set('verification_status', status);
+    return this.request<any[]>(`/validation/evidence?${query.toString()}`);
+  }
+
+  async listContradictions(): Promise<any[]> {
+    return this.request<any[]>('/validation/conflicts');
+  }
+
+  // --- Feature 01: Intelligence Search Endpoints ---
+  async executeIntelligenceSearch(req: IntelligenceSearchRequest): Promise<IntelligenceSearchResponse> {
+    return this.request<IntelligenceSearchResponse>('/intelligence/search', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
+  }
+
+  async getSearchFilterOptions(): Promise<SearchFilterOptionsDTO> {
+    return this.request<SearchFilterOptionsDTO>('/intelligence/search/filters');
+  }
+
+  async getSearchSuggestions(q: string): Promise<SearchSuggestionsResponse> {
+    return this.request<SearchSuggestionsResponse>(`/intelligence/search/suggestions?q=${encodeURIComponent(q)}`);
+  }
+
+  async listSavedSearches(): Promise<SavedSearchDTO[]> {
+    return this.request<SavedSearchDTO[]>('/intelligence/search/saved');
+  }
+
+  async createSavedSearch(payload: {
+    name: string;
+    query_text: string;
+    search_mode?: string;
+    filters?: any;
+    sharing_scope?: string;
+  }): Promise<SavedSearchDTO> {
+    return this.request<SavedSearchDTO>('/intelligence/search/saved', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getSavedSearch(id: string): Promise<SavedSearchDTO> {
+    return this.request<SavedSearchDTO>(`/intelligence/search/saved/${id}`);
+  }
+
+  async deleteSavedSearch(id: string): Promise<any> {
+    return this.request(`/intelligence/search/saved/${id}`, { method: 'DELETE' });
+  }
+
+  async getSearchResultDetails(id: string): Promise<SearchResultItemDTO> {
+    return this.request<SearchResultItemDTO>(`/intelligence/search/results/${encodeURIComponent(id)}`);
+  }
+
+  // --- Layer 1 Document Ingestion ---
+  async listDocuments(): Promise<any[]> {
+    return this.request<any[]>('/documents/');
+  }
+
+  async getDocumentMetadata(docId: string): Promise<any> {
+    return this.request<any>(`/documents/${docId}`);
+  }
+
+  async getDocumentChunks(docId: string): Promise<any[]> {
+    return this.request<any[]>(`/documents/${docId}/chunks`);
+  }
+}
+
+export const api = new ApiClient();

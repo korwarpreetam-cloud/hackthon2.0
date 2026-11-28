@@ -1,0 +1,373 @@
+export type UncertaintyStatus =
+  | 'CONFIDENTLY_SUPPORTED'
+  | 'PARTIALLY_SUPPORTED'
+  | 'CONFLICTING_EVIDENCE'
+  | 'INSUFFICIENT_EVIDENCE'
+  | 'AMBIGUOUS_EVIDENCE'
+  | 'REQUIRES_HUMAN_REVIEW'
+  | 'STALE_EVIDENCE'
+  | 'UNAUTHORIZED_QUERY';
+
+export type QueryIntent =
+  | 'DECISION_QUERY'
+  | 'RATIONALE_QUERY'
+  | 'APPROVAL_QUERY'
+  | 'PROJECT_STATUS'
+  | 'OWNERSHIP_QUERY'
+  | 'IMPACT_QUERY'
+  | 'CONTRADICTION_QUERY'
+  | 'TEMPORAL_QUERY'
+  | 'POLICY_QUERY'
+  | 'DEPENDENCY_QUERY'
+  | 'COMPARISON_QUERY'
+  | 'KNOWLEDGE_DISCOVERY'
+  | 'VERIFICATION_STATUS'
+  | 'GENERAL_QUERY';
+
+export type KnowledgeRecordType =
+  | 'ENTITY'
+  | 'CLAIM'
+  | 'DECISION'
+  | 'EVENT'
+  | 'RATIONALE'
+  | 'RELATIONSHIP';
+
+export type ValidationStatus =
+  | 'SUPPORTED'
+  | 'CONTRADICTED'
+  | 'PARTIALLY_SUPPORTED'
+  | 'UNVERIFIABLE'
+  | 'UNVERIFIED'
+  | 'TEMPORALLY_SUPERSEDED'
+  | 'REQUIRES_HUMAN_REVIEW'
+  | 'UNRESOLVED_AMBIGUITY';
+
+export interface CitationDTO {
+  record_id: string;
+  source_document_id: string;
+  source_chunk_id?: string | null;
+  quoted_text: string;
+  exact_match?: boolean;
+  verification_status?: string;
+  validation_status?: string;
+}
+
+export interface IntelligenceResponseDTO {
+  query_id: string;
+  original_query: string;
+  interpreted_intent: QueryIntent;
+  answer: string;
+  structured_results: Record<string, any>;
+  knowledge_record_ids: string[];
+  evidence_citations: CitationDTO[];
+  validation_context: {
+    records_evaluated: number;
+    quality_metrics: {
+      precision: number;
+      citation_accuracy: number;
+      hallucination_score: number;
+      latency_seconds?: number;
+    };
+  };
+  temporal_context: {
+    as_of_date?: string | null;
+  };
+  uncertainty_status: UncertaintyStatus;
+  unresolved_questions: string[];
+  services_invoked: string[];
+  generated_at: string;
+}
+
+export interface OverviewMetricsDTO {
+  total_documents: number;
+  total_knowledge_records: number;
+  total_decisions: number;
+  total_projects: number;
+  total_validated_claims: number;
+  pending_human_reviews: number;
+  active_conflicts: number;
+  recently_updated_knowledge: number;
+}
+
+export interface RecentActivityItemDTO {
+  id: string;
+  timestamp: string;
+  activity_type: string;
+  title: string;
+  description: string;
+  record_id?: string | null;
+  record_type?: string | null;
+  project_name?: string | null;
+}
+
+export interface KnowledgeHealthDTO {
+  unresolved_conflicts: number;
+  unverified_claims: number;
+  broken_provenance: number;
+  stale_information: number;
+  pending_reviews: number;
+  unverified_approvals: number;
+}
+
+export interface PersonalWorkItemDTO {
+  task_id: string;
+  target_record_id: string;
+  target_record_type: string;
+  reason: string;
+  priority: string;
+  status: string;
+  assigned_to?: string | null;
+  created_at: string;
+}
+
+export interface OverviewDashboardResponse {
+  metrics: OverviewMetricsDTO;
+  activities: RecentActivityItemDTO[];
+  health: KnowledgeHealthDTO;
+  recent_decisions: any[];
+  projects: any[];
+  personal_work_queue: PersonalWorkItemDTO[];
+  generated_at: string;
+}
+
+export interface NotificationDTO {
+  id: string;
+  category: string;
+  title: string;
+  message: string;
+  target_record_id?: string | null;
+  target_record_type?: string | null;
+  timestamp: string;
+  is_read: boolean;
+  severity: 'INFO' | 'WARNING' | 'ALERT';
+}
+
+export interface ChatMessageDTO {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  interpreted_intent?: QueryIntent | null;
+  uncertainty_status?: UncertaintyStatus | null;
+  evidence_citations?: CitationDTO[];
+  structured_results?: Record<string, any>;
+  unresolved_questions?: string[];
+}
+
+export interface ChatConversationDTO {
+  conversation_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: ChatMessageDTO[];
+}
+
+export interface KnowledgeRecordDTO {
+  id: string;
+  canonical_identifier?: string | null;
+  title: string;
+  description?: string | null;
+  record_type: string;
+  lifecycle_status: string;
+  validation_status: string;
+  project_id?: string | null;
+  source_document_id?: string | null;
+  version_number: number;
+  effective_from?: string | null;
+  effective_to?: string | null;
+  recorded_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface GraphNodeDTO {
+  id: string;
+  title: string;
+  record_type: string;
+  lifecycle_status: string;
+  validation_status: string;
+}
+
+export interface GraphEdgeDTO {
+  id: string;
+  source_record_id: string;
+  target_record_id: string;
+  relationship_type: string;
+  confidence: number;
+}
+
+export interface KnowledgeGraphViewDTO {
+  root_node_id: string;
+  nodes: GraphNodeDTO[];
+  edges: GraphEdgeDTO[];
+  depth_reached: number;
+}
+
+export interface DecisionIntelligenceDTO {
+  canonical_decision_id: string;
+  title: string;
+  description?: string;
+  project_id?: string;
+  stated_status: string;
+  approval_status: string;
+  authority_status: string;
+  approver_id?: string;
+  approver_name?: string;
+  rationales: any[];
+  timeline: any[];
+  impacted_projects: string[];
+}
+
+export interface ProjectIntelligenceDTO {
+  project_id_or_code: string;
+  canonical_name: string;
+  status: string;
+  lead_names: string[];
+  active_decisions: any[];
+  milestones: any[];
+  flagged_risks: any[];
+}
+
+export interface OrganizationalEntityDTO {
+  entity_id_or_name: string;
+  canonical_name: string;
+  entity_type: string;
+  department?: string;
+  active_roles: string[];
+  historical_roles: string[];
+  owned_projects: string[];
+  decisions_approved: string[];
+}
+
+// -------------------------------------------------------------
+// Feature 01: Intelligence Search Interfaces
+// -------------------------------------------------------------
+
+export type SearchMode = 'HYBRID' | 'KEYWORD' | 'SEMANTIC' | 'ENTITY_AWARE' | 'EVIDENCE' | 'HISTORICAL';
+
+export interface SearchFiltersDTO {
+  project_id?: string;
+  employee_id?: string;
+  department?: string;
+  entity_type?: string;
+  decision_category?: string;
+  document_type?: string;
+  record_types?: string[];
+  decision_status?: string;
+  validation_status?: string;
+  date_from?: string;
+  date_to?: string;
+  as_of_date?: string;
+  include_superseded?: boolean;
+  verified_only?: boolean;
+  requires_review_only?: boolean;
+  has_conflicts_only?: boolean;
+  insufficient_evidence_only?: boolean;
+}
+
+export interface QueryUnderstandingDTO {
+  raw_query: string;
+  interpreted_intent: string;
+  keywords: string[];
+  named_entities: string[];
+  project_references: string[];
+  decision_references: string[];
+  date_expression?: string | null;
+  is_historical: boolean;
+  requires_evidence: boolean;
+  clarification_suggestions: string[];
+}
+
+export interface SearchResultItemDTO {
+  id: string;
+  result_type: string;
+  title: string;
+  snippet: string;
+  highlighted_terms: string[];
+  relevance_score: number;
+  relevance_explanation: string;
+  source_document_id?: string | null;
+  source_document_name?: string | null;
+  source_chunk_id?: string | null;
+  page_number?: number | null;
+  char_offsets?: { start: number; end: number } | null;
+  exact_quote?: string | null;
+  classification: string;
+  validation_status: string;
+  uncertainty_status: string;
+  has_contradiction: boolean;
+  contradiction_summary?: string | null;
+  conflicting_record_ids: string[];
+  is_superseded: boolean;
+  superseded_by_id?: string | null;
+  valid_at?: string | null;
+  asserted_at?: string | null;
+  connected_entities: { type: string; id: string; name: string }[];
+  authority_status?: string | null;
+}
+
+export interface ContradictionClusterDTO {
+  cluster_id: string;
+  title: string;
+  description: string;
+  records: SearchResultItemDTO[];
+  conflict_type: string;
+  severity: string;
+}
+
+export interface IntelligenceSearchRequest {
+  query: string;
+  search_mode?: SearchMode;
+  filters?: SearchFiltersDTO;
+  sort_by?: 'relevance' | 'date_desc' | 'date_asc' | 'authority';
+  sort_order?: 'asc' | 'desc';
+  page?: number;
+  page_size?: number;
+  as_of_date?: string;
+}
+
+export interface IntelligenceSearchResponse {
+  search_id: string;
+  query: string;
+  search_mode: string;
+  query_understanding: QueryUnderstandingDTO;
+  applied_filters: SearchFiltersDTO;
+  results: SearchResultItemDTO[];
+  total_results: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  has_more: boolean;
+  execution_duration_ms: number;
+  uncertainty_summary: string;
+  contradictions_detected: ContradictionClusterDTO[];
+  suggestions: string[];
+}
+
+export interface SearchFilterOptionsDTO {
+  projects: { id: string; code: string; name: string }[];
+  departments: string[];
+  record_types: string[];
+  decision_statuses: string[];
+  validation_statuses: string[];
+  search_modes: string[];
+}
+
+export interface SearchSuggestionsResponse {
+  query: string;
+  suggestions: string[];
+  recommended_mode: string;
+}
+
+export interface SavedSearchDTO {
+  id: string;
+  owner_user_id: string;
+  name: string;
+  query_text: string;
+  search_mode: string;
+  filters: SearchFiltersDTO;
+  sharing_scope: string;
+  created_at: string;
+  updated_at: string;
+}
+
