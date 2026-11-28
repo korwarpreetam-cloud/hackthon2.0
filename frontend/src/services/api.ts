@@ -15,6 +15,11 @@ import {
   SearchSuggestionsResponse,
   SavedSearchDTO,
   SearchResultItemDTO,
+  DecisionListItemDTO,
+  DecisionDetailResponseDTO,
+  DecisionDashboardMetricsDTO,
+  DecisionHistoryItemDTO,
+  DecisionEvidenceItemDTO,
 } from '../types';
 
 const API_BASE = '/api/v1';
@@ -262,6 +267,99 @@ class ApiClient {
 
   async getDocumentChunks(docId: string): Promise<any[]> {
     return this.request<any[]>(`/documents/${docId}/chunks`);
+  }
+
+  // --- Feature 02: Decision Authority & Lifecycle ---
+  async listDecisions(params?: {
+    status?: string;
+    authority_status?: string;
+    project_id?: string;
+    department?: string;
+    requires_human_review?: boolean;
+    search?: string;
+    skip?: number;
+    limit?: number;
+  }): Promise<DecisionListItemDTO[]> {
+    const query = new URLSearchParams();
+    if (params) {
+      if (params.status) query.set('status', params.status);
+      if (params.authority_status) query.set('authority_status', params.authority_status);
+      if (params.project_id) query.set('project_id', params.project_id);
+      if (params.department) query.set('department', params.department);
+      if (params.requires_human_review !== undefined) query.set('requires_human_review', String(params.requires_human_review));
+      if (params.search) query.set('search', params.search);
+      if (params.skip !== undefined) query.set('skip', String(params.skip));
+      if (params.limit !== undefined) query.set('limit', String(params.limit));
+    }
+    return this.request<DecisionListItemDTO[]>(`/decisions?${query.toString()}`);
+  }
+
+  async getDecisionDetail(id: string): Promise<DecisionDetailResponseDTO> {
+    return this.request<DecisionDetailResponseDTO>(`/decisions/${id}`);
+  }
+
+  async getDecisionMetrics(): Promise<DecisionDashboardMetricsDTO> {
+    return this.request<DecisionDashboardMetricsDTO>('/decisions/metrics');
+  }
+
+  async getDecisionHistory(id: string): Promise<DecisionHistoryItemDTO[]> {
+    return this.request<DecisionHistoryItemDTO[]>(`/decisions/${id}/history`);
+  }
+
+  async getDecisionEvidence(id: string): Promise<DecisionEvidenceItemDTO[]> {
+    return this.request<DecisionEvidenceItemDTO[]>(`/decisions/${id}/evidence`);
+  }
+
+  async getRelatedDecisions(id: string): Promise<{
+    superseded_by?: DecisionListItemDTO | null;
+    supersedes?: DecisionListItemDTO[];
+    same_project?: DecisionListItemDTO[];
+  }> {
+    return this.request<any>(`/decisions/${id}/related`);
+  }
+
+  async transitionDecision(
+    id: string,
+    payload: {
+      target_status: string;
+      reason: string;
+      actor_id: string;
+      evidence_id?: string;
+      source_document_id?: string;
+      approved_amount?: number;
+      currency?: string;
+      conditions?: string[];
+      metadata?: Record<string, any>;
+    }
+  ): Promise<DecisionDetailResponseDTO> {
+    return this.request<DecisionDetailResponseDTO>(`/decisions/${id}/transition`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async reviewDecision(
+    id: string,
+    payload: {
+      action: 'CONFIRM' | 'REJECT' | 'MARK_UNKNOWN' | 'RESOLVE_CONFLICT';
+      reason: string;
+      reviewer_id: string;
+      target_status?: string;
+      resolution_notes?: string;
+      override_authority?: boolean;
+    }
+  ): Promise<DecisionDetailResponseDTO> {
+    return this.request<DecisionDetailResponseDTO>(`/decisions/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async createDecision(payload: any): Promise<DecisionDetailResponseDTO> {
+    return this.request<DecisionDetailResponseDTO>('/decisions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 }
 

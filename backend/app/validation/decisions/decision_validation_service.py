@@ -74,7 +74,10 @@ class DecisionValidationService:
                     # Match by department or role
                     if pol.required_role:
                         if emp and emp.role_title and pol.required_role.lower() in emp.role_title.lower():
-                            authority_status = ApprovalValidationOutcome.APPROVER_AUTHORITY_VERIFIED
+                            if pol.max_financial_limit is not None and getattr(decision, "approved_amount", None) is not None and decision.approved_amount > pol.max_financial_limit:
+                                authority_status = ApprovalValidationOutcome.APPROVER_UNAUTHORIZED
+                            else:
+                                authority_status = ApprovalValidationOutcome.APPROVER_AUTHORITY_VERIFIED
                             matched_policy_id = pol.id
                             matched = True
                             break

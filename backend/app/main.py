@@ -15,6 +15,7 @@ from backend.app.api.routes.validation import router as validation_router
 from backend.app.api.routes.knowledge_store import router as knowledge_store_router
 from backend.app.api.routes.intelligence import router as intelligence_router
 from backend.app.api.routes.product import router as product_router
+from backend.app.api.routes.decisions import router as decisions_router
 
 
 @asynccontextmanager
@@ -49,6 +50,7 @@ app.include_router(validation_router, prefix=settings.API_V1_STR)
 app.include_router(knowledge_store_router, prefix=settings.API_V1_STR)
 app.include_router(intelligence_router, prefix=settings.API_V1_STR)
 app.include_router(product_router, prefix=settings.API_V1_STR)
+app.include_router(decisions_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/health", tags=["Health"])

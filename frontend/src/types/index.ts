@@ -218,6 +218,132 @@ export interface DecisionIntelligenceDTO {
   impacted_projects: string[];
 }
 
+// -------------------------------------------------------------
+// Feature 02: Decision Authority & Lifecycle Interfaces
+// -------------------------------------------------------------
+
+export type DecisionLifecycleStatusType =
+  | 'PROPOSED'
+  | 'UNDER_REVIEW'
+  | 'APPROVED'
+  | 'CONDITIONALLY_APPROVED'
+  | 'REJECTED'
+  | 'IMPLEMENTED'
+  | 'REVOKED'
+  | 'SUPERSEDED'
+  | 'UNKNOWN';
+
+export type EvidenceClassificationType =
+  | 'APPROVAL_EVIDENCE'
+  | 'PROPOSAL_EVIDENCE'
+  | 'REJECTION_EVIDENCE'
+  | 'REVOCATION_EVIDENCE'
+  | 'IMPLEMENTATION_EVIDENCE'
+  | 'CONTRADICTING_EVIDENCE'
+  | 'CONTEXTUAL_EVIDENCE';
+
+export interface DecisionEvidenceItemDTO {
+  evidence_id: string;
+  source_document_id: string;
+  source_document_name?: string | null;
+  source_chunk_id?: string | null;
+  page_number?: number | null;
+  char_offsets?: { start: number; end: number } | null;
+  exact_quote: string;
+  evidence_classification: EvidenceClassificationType;
+  validation_status: string;
+  evidence_timestamp?: string | null;
+  extracted_actor?: string | null;
+}
+
+export interface DecisionHistoryItemDTO {
+  id: string;
+  decision_id: string;
+  previous_status?: string | null;
+  new_status: string;
+  transition_reason: string;
+  actor_id?: string | null;
+  actor_role?: string | null;
+  authority_status?: string | null;
+  evidence_id?: string | null;
+  source_document_id?: string | null;
+  created_at: string;
+  metadata: Record<string, any>;
+}
+
+export interface DecisionListItemDTO {
+  id: string;
+  title: string;
+  category: string;
+  project_id?: string | null;
+  project_name?: string | null;
+  department?: string | null;
+  decision_maker_id?: string | null;
+  decision_maker_name?: string | null;
+  approver_id?: string | null;
+  approver_name?: string | null;
+  authority_status: string;
+  decision_status: string;
+  proposed_amount?: number | null;
+  approved_amount?: number | null;
+  currency: string;
+  effective_date?: string | null;
+  last_updated: string;
+  evidence_status: string;
+  confidence_status: string;
+  has_conflicting_evidence: boolean;
+  evidence_count: number;
+}
+
+export interface DecisionDetailResponseDTO {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  project_id?: string | null;
+  project_name?: string | null;
+  department?: string | null;
+  decision_maker_id?: string | null;
+  decision_maker_name?: string | null;
+  approver_id?: string | null;
+  approver_name?: string | null;
+  authority_status: string;
+  authority_explanation: string;
+  decision_status: string;
+  decision_conditions: string[];
+  proposed_amount?: number | null;
+  approved_amount?: number | null;
+  currency: string;
+  effective_date?: string | null;
+  revocation_date?: string | null;
+  superseded_by_id?: string | null;
+  superseded_by_title?: string | null;
+  previous_decision_id?: string | null;
+  previous_decision_title?: string | null;
+  evidence_status: string;
+  confidence_status: string;
+  source_document_id?: string | null;
+  supporting_evidence: DecisionEvidenceItemDTO[];
+  contradicting_evidence: DecisionEvidenceItemDTO[];
+  history: DecisionHistoryItemDTO[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DecisionDashboardMetricsDTO {
+  total_decisions: number;
+  approved_decisions: number;
+  proposed_decisions: number;
+  under_review_decisions: number;
+  revoked_decisions: number;
+  conditionally_approved_decisions: number;
+  implemented_decisions: number;
+  superseded_decisions: number;
+  requires_human_review_count: number;
+  conflicting_evidence_count: number;
+}
+
+
 export interface ProjectIntelligenceDTO {
   project_id_or_code: string;
   canonical_name: string;

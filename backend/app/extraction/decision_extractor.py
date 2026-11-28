@@ -63,6 +63,21 @@ class DecisionExtractor:
                     )
                 )
 
+            # Hard Safeguard: Proposal vs Approval Rule
+            desc_lower = (d.decision_description or "").lower()
+            quotes_lower = " ".join([ev.quoted_text.lower() for ev in grounded_ev])
+            combined_text = f"{desc_lower} {quotes_lower}"
+
+            has_rec = any(w in combined_text for w in ["recommend", "recommends", "propose", "proposes", "proposal", "suggest"])
+            has_appr = any(w in combined_text for w in ["approved", "approves", "authorized", "authorizes", "confirmed", "signed off"])
+
+            if has_rec and not has_appr:
+                d.stated_status = "PROPOSED"
+            elif any(w in combined_text for w in ["reversed", "revoked", "withdrawn", "cancelled"]):
+                d.stated_status = "REVERSED"
+            elif any(w in combined_text for w in ["implemented", "deployed", "operationalized"]):
+                d.stated_status = "IMPLEMENTED"
+
             d.evidence_references = grounded_ev
             extracted_decisions.append(d)
 

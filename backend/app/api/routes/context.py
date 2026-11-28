@@ -316,3 +316,19 @@ def create_project(
         metadata_json=prj.metadata_json,
         aliases=[a.alias for a in prj.aliases],
     )
+
+
+@router.get(
+    "/projects/{project_id}/decisions",
+    summary="List decisions associated with a project",
+)
+def get_project_decisions(
+    project_id: str,
+    db: Session = Depends(get_db),
+    auth: dict = Depends(get_current_user_or_dev),
+):
+    from backend.app.decisions.decision_service import DecisionManagementService
+    svc = DecisionManagementService(db)
+    caller_role = auth.get("role", "INTERNAL_USER")
+    return svc.get_project_decisions(project_id=project_id, caller_role=caller_role)
+
