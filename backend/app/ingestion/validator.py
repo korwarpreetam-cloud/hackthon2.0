@@ -143,12 +143,49 @@ def validate_file(
     if not detected_source_type:
         raise UnsupportedFormatError(f"Unable to determine supported document format for '{clean_filename}'.")
 
-    # Extension vs Content mismatch validation
-    if extension == "pdf" and not content.startswith(b"%PDF-"):
-        raise CorruptedFileError(f"File '{clean_filename}' has .pdf extension but lacks a valid PDF header.")
+    # Extension vs Content mismatch & structural validation
+    if extension == "pdf":
+        if not content.startswith(b"%PDF-"):
+            raise CorruptedFileError(f"File '{clean_filename}' has .pdf extension but lacks a valid PDF header.")
+        try:
+            import fitz
+            doc = fitz.open(stream=content, filetype="pdf")
+            if not doc.is_pdf or len(doc) == 0:
+                raise CorruptedFileError(f"File '{clean_filename}' is not a structurally valid PDF.")
+        except CorruptedFileError:
+            raise
+        except Exception:
+            raise CorruptedFileError(f"File '{clean_filename}' is a malformed or unreadable PDF.")
 
-    if extension == "docx" and not content.startswith(b"PK\x03\x04"):
-        raise CorruptedFileError(f"File '{clean_filename}' has .docx extension but is not a valid zip/docx archive.")
+    elif extension in ("docx", "doc"):
+        if not content.startswith(b"PK\x03\x04"):
+            raise CorruptedFileError(f"File '{clean_filename}' has .{extension} extension but is not a valid zip/docx archive.")
+        try:
+            import io
+            import zipfile
+            import docx as python_docx
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                if "word/document.xml" not in zf.namelist():
+                    raise CorruptedFileError(f"File '{clean_filename}' is a ZIP archive but not a valid DOCX document.")
+            python_docx.Document(io.BytesIO(content))
+        except CorruptedFileError:
+            raise
+        except Exception:
+            raise CorruptedFileError(f"File '{clean_filename}' is a malformed or corrupted DOCX archive.")
+
+    elif extension == "json":
+        if content.startswith(b"%PDF-") or content.startswith(b"PK\x03\x04"):
+            raise CorruptedFileError(f"File '{clean_filename}' is mislabeled as .json (binary archive/PDF detected).")
+        try:
+            import json
+            enc = detect_encoding(content)
+            json.loads(content.decode(enc))
+        except Exception:
+            raise CorruptedFileError(f"File '{clean_filename}' contains invalid JSON syntax.")
+
+    elif extension in ("txt", "md", "log", "csv"):
+        if content.startswith(b"%PDF-") or content.startswith(b"PK\x03\x04"):
+            raise CorruptedFileError(f"File '{clean_filename}' is mislabeled as .{extension} (binary content detected).")
 
     return ValidatedFile(
         filename=clean_filename,

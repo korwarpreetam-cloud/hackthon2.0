@@ -322,24 +322,51 @@ class ProductionLLMProvider(BaseLLMProvider):
                     duration_seconds=duration,
                     is_mock=False,
                 )
-        except httpx.TimeoutException as e:
-            raise LLMTimeoutError(f"LLM call timed out after {self.timeout}s: {str(e)}")
-        except (httpx.ConnectError, httpx.NetworkError) as e:
-            logger.error(f"Live LLM network unreachable ({e}). Raising explicit LLMProviderError.")
-            raise LLMProviderError(f"Production LLM provider connection failed: {str(e)}")
+        except httpx.TimeoutException:
+            raise LLMTimeoutError(f"LLM call timed out after {self.timeout}s.")
+        except (httpx.ConnectError, httpx.NetworkError):
+            logger.error("Live LLM network unreachable. Raising explicit LLMProviderError.")
+            raise LLMProviderError("Production LLM provider connection failed.")
         except Exception as e:
             if isinstance(e, (LLMProviderError, LLMTimeoutError)):
                 raise
-            raise LLMProviderError(f"Unexpected error in LLM execution: {str(e)}")
+            # Never leak API keys or raw URLs in error messages
+            safe_msg = str(e).replace(self.api_key, "[REDACTED]") if self.api_key else str(e)
+            raise LLMProviderError(f"Unexpected error in LLM execution: {safe_msg}")
 
 
 def get_llm_provider() -> BaseLLMProvider:
-    """Returns configured LLM provider instance."""
-    if settings.USE_MOCK_LLM or not settings.LLM_API_KEY:
+    """
+    Returns configured LLM provider instance.
+    Production strictly forbids MockLLMProvider and fails closed if API key is missing.
+    Explicitly configured real providers fail clearly if LLM_API_KEY is absent.
+    """
+    is_prod = settings.ENVIRONMENT.lower() == "production"
+    provider_name = (settings.LLM_PROVIDER or "").lower()
+
+    if is_prod:
+        if settings.USE_MOCK_LLM or provider_name == "mock":
+            raise LLMProviderError("MockLLMProvider is forbidden in production.")
+        if provider_name not in ["gemini", "openai"] or not settings.LLM_API_KEY:
+            raise LLMProviderError("Production LLM configuration invalid: valid LLM_PROVIDER and LLM_API_KEY are required.")
+        return ProductionLLMProvider(
+            api_key=settings.LLM_API_KEY,
+            model=settings.LLM_MODEL,
+            provider_type=provider_name,
+            timeout=float(settings.LLM_TIMEOUT_SECONDS),
+        )
+
+    if provider_name == "mock" or settings.USE_MOCK_LLM:
         return MockLLMProvider()
-    return ProductionLLMProvider(
-        api_key=settings.LLM_API_KEY,
-        model=settings.LLM_MODEL,
-        provider_type=settings.LLM_PROVIDER,
-        timeout=settings.LLM_TIMEOUT_SECONDS,
-    )
+
+    if provider_name in ["gemini", "openai"]:
+        if not settings.LLM_API_KEY:
+            raise LLMProviderError(f"LLM_API_KEY is missing for configured provider '{provider_name}'.")
+        return ProductionLLMProvider(
+            api_key=settings.LLM_API_KEY,
+            model=settings.LLM_MODEL,
+            provider_type=provider_name,
+            timeout=float(settings.LLM_TIMEOUT_SECONDS),
+        )
+
+    raise LLMProviderError(f"Unsupported LLM_PROVIDER: '{settings.LLM_PROVIDER}'.")

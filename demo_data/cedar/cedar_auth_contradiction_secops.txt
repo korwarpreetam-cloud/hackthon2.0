@@ -1,0 +1,15 @@
+UNRESOLVED CONFLICT MEMORANDUM A: SECOPS MANDATE
+Document ID: MEMO-CDR-AUTH-SECOPS
+Classification: CONFIDENTIAL
+Date: 2026-10-05
+Project: PRJ-CDR (Project Cedar)
+Author: Vikram Singh (Head of Enterprise SecOps)
+
+Subject: Mandatory Corporate Okta SSO Authentication for Mobile
+
+SecOps policy mandate:
+All enterprise mobile clients in Project Cedar MUST authenticate strictly through Corporate Okta SSO
+with hardware MFA keys. Direct offline credential caching is prohibited under Policy 14-B. No technician
+may access field data without real-time corporate SSO verification.
+
+STATUS: Contradicted by Field Operations memo of same date. Lacks Executive Director sign-off.

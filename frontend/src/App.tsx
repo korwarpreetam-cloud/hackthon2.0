@@ -4,19 +4,19 @@ import { AuthProvider } from './context/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
-// 11 Core Product Experience Pages
+// 10 Core Product Experience Pages
 import { OverviewPage } from './pages/OverviewPage';
 import { SearchPage } from './pages/SearchPage';
 import { ChatPage } from './pages/ChatPage';
 import { DecisionsPage } from './pages/DecisionsPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ProjectsPage } from './pages/ProjectsPage';
-import { OrganizationPage } from './pages/OrganizationPage';
 import { KnowledgeGraphPage } from './pages/KnowledgeGraphPage';
 import { EvidencePage } from './pages/EvidencePage';
 import { ReviewCenterPage } from './pages/ReviewCenterPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { LoginPage } from './pages/LoginPage';
 
 export const App: React.FC = () => {
   return (
@@ -24,6 +24,7 @@ export const App: React.FC = () => {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="/login" element={<LoginPage />} />
             <Route path="/" element={<AppLayout />}>
               <Route index element={<OverviewPage />} />
               <Route path="search" element={<SearchPage />} />
@@ -31,7 +32,7 @@ export const App: React.FC = () => {
               <Route path="decisions" element={<DecisionsPage />} />
               <Route path="history" element={<HistoryPage />} />
               <Route path="projects" element={<ProjectsPage />} />
-              <Route path="organization" element={<OrganizationPage />} />
+              <Route path="organization" element={<Navigate to="/projects" replace />} />
               <Route path="graph" element={<KnowledgeGraphPage />} />
               <Route path="evidence" element={<EvidencePage />} />
               <Route path="reviews" element={<ReviewCenterPage />} />

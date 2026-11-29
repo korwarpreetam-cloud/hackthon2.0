@@ -7,6 +7,7 @@ import {
   DecisionDashboardMetricsDTO,
   DecisionHistoryItemDTO,
   DecisionEvidenceItemDTO,
+  DecisionComparisonResponseDTO,
 } from '../types';
 import { LoadingState } from '../components/common/LoadingState';
 import { EmptyState } from '../components/common/EmptyState';
@@ -61,7 +62,7 @@ export const DecisionsPage: React.FC = () => {
   // Comparison State
   const [compareMode, setCompareMode] = useState(false);
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
-  const [comparedDecisions, setComparedDecisions] = useState<DecisionDetailResponseDTO[]>([]);
+  const [comparisonResult, setComparisonResult] = useState<DecisionComparisonResponseDTO | null>(null);
 
   // Action Modals State
   const [showTransitionModal, setShowTransitionModal] = useState(false);
@@ -153,8 +154,8 @@ export const DecisionsPage: React.FC = () => {
     }
     setLoadingDetail(true);
     try {
-      const details = await Promise.all(selectedForCompare.map((id) => api.getDecisionDetail(id)));
-      setComparedDecisions(details);
+      const res = await api.compareDecisions(selectedForCompare);
+      setComparisonResult(res);
       setCompareMode(true);
     } catch (err: any) {
       alert(`Comparison failed: ${err.message}`);
@@ -487,70 +488,287 @@ export const DecisionsPage: React.FC = () => {
       </div>
 
       {/* Main Content Area: Compare or 2-Pane */}
-      {compareMode ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <GitCompare className="w-4 h-4 text-brand-600" />
-              Comparative Decision Analysis ({comparedDecisions.length} Decisions)
-            </h3>
-            <span className="text-xs text-slate-400">
-              Evaluated across scope, proposal vs approval, financial authority, and evidence grounding.
-            </span>
+      {compareMode && comparisonResult ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-8">
+          {/* Header Summary */}
+          <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-4 gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <GitCompare className="w-5 h-5 text-brand-600" />
+                <h3 className="text-base font-bold text-slate-900">
+                  Decision & Evidence Comparative Analysis ({comparisonResult.total_compared} Decisions)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-1 max-w-3xl">
+                {comparisonResult.overall_summary}
+              </p>
+            </div>
+            <button
+              onClick={() => setCompareMode(false)}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5"
+            >
+              <X className="w-4 h-4" />
+              Close Comparison
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {comparedDecisions.map((dec) => {
-              const badge = getStatusBadge(dec.decision_status);
-              return (
-                <div key={dec.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4 text-xs">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px] font-mono font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded">
-                        {dec.id}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badge.bg}`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`}></span>
-                        {badge.label}
-                      </span>
+          {/* Key Differences Matrix */}
+          {comparisonResult.differences.length > 0 && (
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                <Filter className="w-4 h-4 text-purple-600" />
+                Key Differences & State Divergences
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {comparisonResult.differences.map((diff, idx) => (
+                  <div key={idx} className="p-3.5 bg-purple-50/50 border border-purple-200 rounded-xl space-y-2 text-xs">
+                    <span className="font-bold text-purple-900 block">{diff.label}</span>
+                    <p className="text-[11px] text-purple-700">{diff.summary}</p>
+                    <div className="space-y-1 pt-1 border-t border-purple-100 text-[11px]">
+                      {Object.entries(diff.values).map(([decId, val]) => (
+                        <div key={decId} className="flex items-start justify-between gap-2">
+                          <span className="font-mono text-slate-500 shrink-0">{decId.slice(0, 14)}:</span>
+                          <span className="font-semibold text-slate-800 text-right truncate">{String(val)}</span>
+                        </div>
+                      ))}
                     </div>
-                    <h4 className="text-sm font-bold text-slate-900">{dec.title}</h4>
-                    <p className="text-slate-600 mt-1">{dec.description || 'No description recorded.'}</p>
                   </div>
+                ))}
+              </div>
+            </div>
+          )}
 
-                  <div className="space-y-2 pt-2 border-t border-slate-200">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Authority Status:</span>
-                      {getAuthorityBadge(dec.authority_status)}
+          {/* Compared Decisions Cards */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <Scale className="w-4 h-4 text-brand-600" />
+              Current State & Grounded Authority
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {comparisonResult.decisions.map((dec) => {
+                const badge = getStatusBadge(dec.lifecycle_status);
+                return (
+                  <div key={dec.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4 text-xs">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[10px] font-mono font-bold text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
+                          {dec.id}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badge.bg}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`}></span>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-900">{dec.title}</h4>
+                      <p className="text-slate-600 mt-1 leading-relaxed">{dec.description}</p>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Approver ID:</span>
-                      <span className="font-mono text-slate-800">{dec.approver_name || dec.approver_id || 'None'}</span>
+
+                    <div className="space-y-2 pt-2 border-t border-slate-200 text-[11px]">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500">Authority:</span>
+                        {getAuthorityBadge(dec.authority_status)}
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Decision Maker / Approver:</span>
+                        <span className="font-semibold text-slate-800">{dec.approver_name || dec.approver_id || 'None'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Effective Date (Valid Time):</span>
+                        <span className="font-mono text-slate-800">{dec.valid_time_label}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Recorded In System:</span>
+                        <span className="font-mono text-slate-800">{dec.recorded_time_label}</span>
+                      </div>
+                      {dec.conditions && dec.conditions.length > 0 && (
+                        <div className="pt-1 border-t border-slate-100">
+                          <span className="text-slate-500 block mb-0.5 font-semibold">Conditions & Constraints:</span>
+                          <ul className="list-disc list-inside text-amber-800 space-y-0.5">
+                            {dec.conditions.map((c, i) => (
+                              <li key={i}>{c}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Proposed Amount:</span>
-                      <span className="font-mono text-slate-800">
-                        {dec.proposed_amount ? `${dec.currency} ${dec.proposed_amount.toLocaleString()}` : 'N/A'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Approved Amount:</span>
-                      <span className="font-mono font-bold text-slate-900">
-                        {dec.approved_amount ? `${dec.currency} ${dec.approved_amount.toLocaleString()}` : 'N/A'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Evidence Count:</span>
-                      <span className="font-medium text-slate-800">
-                        {dec.supporting_evidence.length} supporting, {dec.contradicting_evidence.length} conflicting
-                      </span>
+
+                    {/* Evidence Grounding */}
+                    <div className="pt-2 border-t border-slate-200 space-y-2">
+                      <span className="font-bold text-slate-700 block">Supporting Evidence Provenance:</span>
+                      {dec.supporting_evidence.map((ev, i) => (
+                        <div key={i} className={`p-2.5 rounded-lg border text-[11px] space-y-1 ${
+                          ev.is_missing_evidence
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}>
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold truncate">{ev.source_document_name || (ev.is_missing_evidence ? 'Missing Evidence Record' : 'Document Evidence')}</span>
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              ev.validation_status === 'SUPPORTED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {ev.validation_status}
+                            </span>
+                          </div>
+                          {ev.exact_quote ? (
+                            <p className="italic text-slate-600 border-l-2 border-brand-400 pl-2 text-[10px]">
+                              "{ev.exact_quote}"
+                            </p>
+                          ) : (
+                            <p className="italic text-amber-700 text-[10px]">No verified direct quote or source file attached.</p>
+                          )}
+                          <div className="flex items-center gap-2 text-[9px] text-slate-400 font-mono">
+                            <span>ID: {ev.evidence_id}</span>
+                            {ev.source_version && <span>v{ev.source_version}</span>}
+                            {ev.source_location && <span>Loc: {ev.source_location}</span>}
+                          </div>
+                        </div>
+                      ))}
+
+                      {dec.contradicting_evidence.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          <span className="font-bold text-rose-700 block flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3 text-rose-600" />
+                            Conflicting / Contradicting Evidence ({dec.contradicting_evidence.length})
+                          </span>
+                          {dec.contradicting_evidence.map((cev, i) => (
+                            <div key={i} className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 text-[11px] space-y-1">
+                              <span className="font-bold block">{cev.source_document_name || 'Contradicting Record'}</span>
+                              <p className="italic text-[10px]">"{cev.exact_quote}"</p>
+                              {cev.conflict_summary && <p className="text-[10px] text-rose-700">{cev.conflict_summary}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Unified Chronological Event History & Audit Timeline */}
+          <div className="space-y-4 pt-4 border-t border-slate-200">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <History className="w-4 h-4 text-blue-600" />
+              Comparative Event Timeline & Change Provenance
+            </h4>
+            <p className="text-xs text-slate-500">
+              Trace chronological evolution across proposals, discussions, authorized approvals, amendments, and reversals.
+            </p>
+
+            {comparisonResult.timeline.length === 0 ? (
+              <p className="text-xs text-slate-400 italic py-4">No audit events recorded for the selected decisions.</p>
+            ) : (
+              <div className="space-y-3 relative before:absolute before:inset-0 before:left-3.5 before:w-0.5 before:bg-slate-200">
+                {comparisonResult.timeline.map((event, i) => {
+                  const isApproval = event.event_type === 'APPROVAL';
+                  const isProposal = event.event_type === 'PROPOSAL';
+                  const isReversal = event.event_type === 'REVERSAL';
+                  const isSupersession = event.event_type === 'SUPERSESSION';
+
+                  const badgeColor = isApproval
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : isProposal
+                    ? 'bg-blue-100 text-blue-800 border-blue-300'
+                    : isReversal
+                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                    : isSupersession
+                    ? 'bg-purple-100 text-purple-800 border-purple-300'
+                    : 'bg-slate-100 text-slate-800 border-slate-300';
+
+                  const dotColor = isApproval
+                    ? 'bg-emerald-500'
+                    : isProposal
+                    ? 'bg-blue-500'
+                    : isReversal
+                    ? 'bg-rose-500'
+                    : isSupersession
+                    ? 'bg-purple-500'
+                    : 'bg-slate-400';
+
+                  return (
+                    <div key={event.event_id || i} className="relative pl-8 space-y-1.5 text-xs">
+                      {/* Timeline dot */}
+                      <span className={`absolute left-2.5 top-2.5 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white shadow-sm ${dotColor}`} />
+
+                      <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2 hover:bg-slate-50/80 transition-colors">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badgeColor}`}>
+                              {event.event_type}
+                            </span>
+                            <span className="font-bold text-slate-900">{event.title}</span>
+                          </div>
+                          <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500">
+                            <span>
+                              Effective (Valid): <strong>{event.valid_time ? new Date(event.valid_time).toLocaleDateString() : 'Unknown Date'}</strong>
+                            </span>
+                            <span>•</span>
+                            <span>
+                              Recorded (System): <strong>{event.recorded_time ? new Date(event.recorded_time).toLocaleString() : 'Unknown Date'}</strong>
+                            </span>
+                          </div>
+                        </div>
+
+                        {event.description && (
+                          <p className="text-slate-700 leading-relaxed">{event.description}</p>
+                        )}
+
+                        {/* Actor & Authority Verification */}
+                        <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                          <span>
+                            Actor: <strong className="text-slate-700">{event.actor_name || event.actor_id || 'Unknown Actor'}</strong> {event.actor_role && `(${event.actor_role})`}
+                          </span>
+                          <span>•</span>
+                          <span>
+                            Authority: <strong className="text-slate-700">{event.authority_status || 'UNKNOWN_AUTHORITY'}</strong>
+                          </span>
+                          {event.rationale && (
+                            <>
+                              <span>•</span>
+                              <span>
+                                Rationale: <strong className="text-slate-700 italic">{event.rationale}</strong>
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {/* Grounded Citation & Source */}
+                        <div className="mt-2 p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                              <FileText className="w-3.5 h-3.5 text-brand-600" />
+                              {event.source_document_name || (event.is_missing_evidence ? 'Missing Source Document' : 'Audit Provenance Record')}
+                            </span>
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              event.evidence_validation_status === 'SUPPORTED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {event.evidence_validation_status}
+                            </span>
+                          </div>
+                          {event.exact_quote ? (
+                            <p className="italic text-slate-600 border-l-2 border-brand-400 pl-2 text-[10px]">
+                              "{event.exact_quote}"
+                            </p>
+                          ) : (
+                            <p className="text-amber-700 italic text-[10px]">
+                              {event.is_missing_evidence ? 'No documentary evidence recorded for this event.' : 'Exact quote not captured.'}
+                            </p>
+                          )}
+                          <div className="flex items-center gap-3 text-[9px] text-slate-400 font-mono">
+                            {event.source_document_id && <span>Doc ID: {event.source_document_id}</span>}
+                            {event.source_version && <span>v{event.source_version}</span>}
+                            {event.source_location && <span>Loc: {event.source_location}</span>}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       ) : (

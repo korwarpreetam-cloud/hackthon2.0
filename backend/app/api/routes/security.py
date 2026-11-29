@@ -24,6 +24,8 @@ from backend.app.security.schemas import (
     UserAccessOverviewDTO,
     UpdateUserRoleRequest,
     UpdateUserPermissionsRequest,
+    EvaluateAccessRequest,
+    EvaluateAccessResponse,
 )
 from backend.app.security.enums import (
     UserRole,
@@ -61,6 +63,11 @@ def login(
             decision=AccessDecision.DENIED,
             reason=error or "Invalid credentials",
         )
+        if error and ("disabled" in error.lower() or "deactivated" in error.lower()):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account has been deactivated. Please contact your system administrator.",
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=error or "Invalid username or password.",
@@ -153,6 +160,82 @@ def get_current_user_access_overview(
         effective_permissions=effective_perms,
         accessible_projects=accessible_prjs,
         is_admin=role.upper() == "ADMIN",
+    )
+
+
+@router.post("/evaluate", response_model=EvaluateAccessResponse)
+def evaluate_resource_access(
+    payload: EvaluateAccessRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user_or_dev),
+):
+    """
+    Evaluates caller's authorization for a specific resource, returning
+    the decision and a concise, safe 'why you can or cannot access this' explanation.
+    Supports break-glass emergency authorization with an audited justification.
+    """
+    perm_engine = PermissionEvaluationEngine(db)
+    user_id = current_user.get("sub")
+    user = db.query(UserAccount).filter((UserAccount.id == user_id) | (UserAccount.username == user_id)).first()
+    if not user:
+        # Fallback UserAccount instance for demo or token callers
+        user = UserAccount(
+            id=user_id or "demo_user",
+            username=current_user.get("username", user_id or "demo_user"),
+            email=f"{user_id}@acme.corp",
+            full_name=current_user.get("username", "Demo User"),
+            role=current_user.get("role", "EMPLOYEE"),
+            organization_id=current_user.get("org_id", "org-acme-corp"),
+            department=current_user.get("department", "Engineering"),
+            employee_id=current_user.get("employee_id"),
+            is_active=True,
+        )
+
+    break_glass = None
+    if payload.break_glass_reason and payload.break_glass_reason.strip():
+        break_glass = {"reason": payload.break_glass_reason.strip(), "authorized_by": user.id}
+
+    decision = AccessDecision.DENIED
+    explanation = "Resource type unsupported."
+    is_quarantined = False
+
+    rtype = payload.resource_type.upper()
+    if rtype == "DOCUMENT":
+        decision, explanation = perm_engine.evaluate_document_access(user, payload.resource_id, break_glass=break_glass)
+        pol = db.query(DocumentAccessPolicy).filter(DocumentAccessPolicy.document_id == payload.resource_id).first()
+        is_quarantined = bool(pol and pol.is_quarantined)
+    elif rtype == "DECISION":
+        from backend.app.models.normalization import CanonicalDecision
+        dec = db.query(CanonicalDecision).filter(CanonicalDecision.id == payload.resource_id).first()
+        if not dec:
+            raise HTTPException(status_code=404, detail=f"Decision '{payload.resource_id}' not found.")
+        decision, explanation = perm_engine.evaluate_decision_access(user, dec, break_glass=break_glass)
+    elif rtype in ["RECORD", "KNOWLEDGE_RECORD"]:
+        from backend.app.models.knowledge_store import KnowledgeRecord
+        rec = db.query(KnowledgeRecord).filter(KnowledgeRecord.id == payload.resource_id).first()
+        if not rec:
+            raise HTTPException(status_code=404, detail=f"Knowledge record '{payload.resource_id}' not found.")
+        decision, explanation = perm_engine.evaluate_knowledge_record_access(user, rec, break_glass=break_glass)
+        is_quarantined = bool(rec.is_quarantined)
+    else:
+        decision, explanation = perm_engine.evaluate_resource_access(user, project_id=payload.resource_id, break_glass=break_glass)
+
+    user_prjs = []
+    if user.employee_id:
+        mems = db.query(ProjectMembership).filter(ProjectMembership.employee_id == user.employee_id).all()
+        user_prjs = [m.project_id for m in mems]
+
+    allowed_classes = perm_engine.get_accessible_classifications(user.role)
+    clearance = allowed_classes[-1] if allowed_classes else "INTERNAL"
+
+    return EvaluateAccessResponse(
+        decision=decision.value,
+        explanation=explanation,
+        user_id=user.id,
+        user_role=user.role,
+        clearance_level=clearance,
+        user_projects=user_prjs,
+        is_quarantined=is_quarantined,
     )
 
 

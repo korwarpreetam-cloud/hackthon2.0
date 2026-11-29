@@ -1,0 +1,15 @@
+UNRESOLVED CONFLICT MEMORANDUM B: FIELD OPERATIONS MANDATE
+Document ID: MEMO-CDR-AUTH-FIELDOPS
+Classification: CONFIDENTIAL
+Date: 2026-10-05
+Project: PRJ-CDR (Project Cedar)
+Author: James Vance (VP Field Operations)
+
+Subject: Offline Biometric Authentication Requirement for Cedar
+
+Field Operations mandate:
+Field technicians operate in remote mines and underground utilities without cellular connectivity.
+Project Cedar MUST allow technicians to unlock inspection checklists using Local Device Biometrics
+(FaceID / TouchID) and local device keychain without requiring real-time Okta SSO network calls.
+
+STATUS: Contradicted by SecOps memo of same date. Lacks Executive Director sign-off.

@@ -16,6 +16,7 @@ from backend.app.decisions import (
     DecisionHistoryItemDTO,
     DecisionEvidenceItemDTO,
     RelatedDecisionDTO,
+    DecisionComparisonResponseDTO,
     DecisionNotFoundError,
     DecisionSecurityError,
     InvalidTransitionError,
@@ -60,6 +61,23 @@ def get_decision_dashboard_metrics(
     svc = DecisionManagementService(db)
     caller_role = current_user.get("role", "INTERNAL_USER")
     return svc.get_dashboard_metrics(caller_role=caller_role)
+
+
+@router.get("/compare", response_model=DecisionComparisonResponseDTO)
+def compare_decisions(
+    ids: List[str] = Query(..., description="Decision IDs to compare (at least 2 recommended)"),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user_or_dev),
+):
+    """
+    Compares decisions, differences, events, authority status, and grounded source evidence.
+    Applies current user authorization so restricted evidence/decisions are withheld.
+    """
+    if not ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="At least one decision ID must be provided.")
+    svc = DecisionManagementService(db)
+    caller_role = current_user.get("role", "INTERNAL_USER")
+    return svc.compare_decisions(decision_ids=ids, caller_role=caller_role)
 
 
 @router.get("/{decision_id}", response_model=DecisionDetailResponseDTO)
@@ -107,14 +125,30 @@ def update_decision(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user_or_dev),
 ):
-    """Updates non-lifecycle attributes of a decision record."""
+    """Updates non-lifecycle attributes of a decision record (requires Reviewer/Executive/Admin)."""
     svc = DecisionManagementService(db)
-    caller_role = current_user.get("role", "INTERNAL_USER")
+    caller_role = current_user.get("role", "EMPLOYEE")
+    if caller_role.upper() not in ["ADMIN", "EXECUTIVE", "REVIEWER"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges to update decision records.",
+        )
 
-    d = svc.db.query(svc.db.models.normalization.CanonicalDecision if hasattr(svc.db, "models") else None)
-    # Direct update via detail fetch
-    detail = svc.get_decision_detail(decision_id, caller_role=caller_role)
-    dec = svc.db.query(svc.lifecycle_service.db.models if False else None)
+    try:
+        # Enforces authorization before reading/mutating target
+        svc.get_decision_detail(decision_id, caller_role=caller_role)
+    except DecisionNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DecisionSecurityError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+
+    # Approval fields (approver_id, approved_amount) cannot be mutated via PATCH; must use /transition or /review
+    if payload.approver_id is not None or payload.approved_amount is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Approval fields (approver_id, approved_amount) cannot be set via PATCH. Use /transition or /review.",
+        )
+
     from backend.app.models.normalization import CanonicalDecision
     rec = svc.db.query(CanonicalDecision).filter(CanonicalDecision.id == decision_id).first()
     if not rec:
@@ -130,14 +164,10 @@ def update_decision(
         rec.project_id = payload.project_id
     if payload.department is not None:
         rec.department = payload.department
-    if payload.approver_id is not None:
-        rec.approver_id = payload.approver_id
     if payload.decision_conditions is not None:
         rec.decision_conditions = payload.decision_conditions
     if payload.proposed_amount is not None:
         rec.proposed_amount = payload.proposed_amount
-    if payload.approved_amount is not None:
-        rec.approved_amount = payload.approved_amount
     if payload.currency is not None:
         rec.currency = payload.currency
     if payload.effective_date is not None:
@@ -275,7 +305,9 @@ def get_decision_relationships_endpoint(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user_or_dev),
 ):
-    """Returns evidence-backed graph relationships for a decision."""
+    """Returns authorized evidence-backed graph relationships for a decision."""
     from backend.app.graph.graph_service import GraphManagementService
+    from backend.app.api.deps import get_current_user_account
+    user_acc = get_current_user_account(current_user=current_user, db=db)
     svc = GraphManagementService(db)
-    return svc.get_entity_relationships(decision_id)
+    return svc.get_entity_relationships(decision_id, user=user_acc)

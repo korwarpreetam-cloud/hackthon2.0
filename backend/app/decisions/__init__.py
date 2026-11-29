@@ -17,6 +17,11 @@ from backend.app.decisions.schemas import (
     DecisionListItemDTO,
     DecisionDashboardMetricsDTO,
     RelatedDecisionDTO,
+    DecisionComparisonResponseDTO,
+    DecisionComparisonNodeDTO,
+    DecisionComparisonEventItemDTO,
+    DecisionComparisonEvidenceItemDTO,
+    DecisionComparisonDifferenceDTO,
 )
 from backend.app.decisions.authority_service import DecisionAuthorityService
 from backend.app.decisions.lifecycle_service import DecisionLifecycleService, InvalidTransitionError
@@ -36,6 +41,11 @@ __all__ = [
     "DecisionListItemDTO",
     "DecisionDashboardMetricsDTO",
     "RelatedDecisionDTO",
+    "DecisionComparisonResponseDTO",
+    "DecisionComparisonNodeDTO",
+    "DecisionComparisonEventItemDTO",
+    "DecisionComparisonEvidenceItemDTO",
+    "DecisionComparisonDifferenceDTO",
     "DecisionAuthorityService",
     "DecisionLifecycleService",
     "InvalidTransitionError",

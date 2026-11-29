@@ -1,0 +1,49 @@
+{
+  "source_id": "SRC-PHX-MEET-01",
+  "document_id": "DOC-PHX-004",
+  "meeting_title": "Project Phoenix Go/No-Go Alignment Review",
+  "date": "2026-09-28T14:30:00Z",
+  "classification": "INTERNAL",
+  "organizer": "Paula Product",
+  "attendees": [
+    {
+      "name": "Elena Rostova",
+      "role": "VP Customer Experience"
+    },
+    {
+      "name": "Tariq Vance",
+      "role": "Tech Lead"
+    },
+    {
+      "name": "Paula Product",
+      "role": "Product Manager"
+    },
+    {
+      "name": "Dave Junior",
+      "role": "Junior Developer"
+    },
+    {
+      "name": "Anna Analyst",
+      "role": "Junior Analyst"
+    }
+  ],
+  "discussion": [
+    {
+      "speaker": "Paula Product",
+      "text": "We reviewed the Friday Oct 10 target. Engineering expresses concern about the 48-hour database migration."
+    },
+    {
+      "speaker": "Tariq Vance",
+      "text": "Launching on Friday introduces high operational risk if customer failover fails over the weekend."
+    },
+    {
+      "speaker": "Elena Rostova",
+      "text": "I authorize moving the launch date to Tuesday, November 17, 2026. This gives us full weekday on-call coverage."
+    },
+    {
+      "speaker": "Elena Rostova",
+      "text": "Decision is final: Release date is Tuesday, November 17. Budget and staffing allocated accordingly."
+    }
+  ],
+  "conclusions": "Launch date officially approved for Tuesday, November 17, 2026."
+}

@@ -482,6 +482,95 @@ export interface DecisionDashboardMetricsDTO {
   conflicting_evidence_count: number;
 }
 
+export interface DecisionComparisonEventItemDTO {
+  event_id: string;
+  event_type: 'PROPOSAL' | 'DISCUSSION' | 'APPROVAL' | 'IMPLEMENTATION' | 'AMENDMENT' | 'REVERSAL' | 'SUPERSESSION' | string;
+  title: string;
+  description: string;
+  valid_time?: string | null;
+  recorded_time?: string | null;
+  actor_id?: string | null;
+  actor_name?: string | null;
+  actor_role?: string | null;
+  authority_status?: string | null;
+  rationale?: string | null;
+  conditions: string[];
+  source_document_id?: string | null;
+  source_document_name?: string | null;
+  source_type?: string | null;
+  source_version?: number | null;
+  exact_quote?: string | null;
+  source_location?: string | null;
+  evidence_validation_status: string;
+  has_conflict_warning: boolean;
+  conflict_details?: string | null;
+  is_missing_evidence: boolean;
+}
+
+export interface DecisionComparisonEvidenceItemDTO {
+  evidence_id: string;
+  source_document_id?: string | null;
+  source_document_name?: string | null;
+  source_type?: string | null;
+  source_version?: number | null;
+  exact_quote?: string | null;
+  source_location?: string | null;
+  classification: string;
+  validation_status: string;
+  has_conflict: boolean;
+  conflict_summary?: string | null;
+  is_missing_evidence: boolean;
+}
+
+export interface DecisionComparisonNodeDTO {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  project_id?: string | null;
+  project_name?: string | null;
+  department?: string | null;
+  lifecycle_status: string;
+  stated_status: string;
+  authority_status: string;
+  authority_explanation: string;
+  decision_maker_id?: string | null;
+  decision_maker_name?: string | null;
+  approver_id?: string | null;
+  approver_name?: string | null;
+  proposed_amount?: number | null;
+  approved_amount?: number | null;
+  currency: string;
+  effective_date?: string | null;
+  valid_time_label: string;
+  recorded_time_label: string;
+  created_at: string;
+  updated_at: string;
+  conditions: string[];
+  events: DecisionComparisonEventItemDTO[];
+  supporting_evidence: DecisionComparisonEvidenceItemDTO[];
+  contradicting_evidence: DecisionComparisonEvidenceItemDTO[];
+  has_conflicts: boolean;
+  conflict_notes?: string | null;
+  classification: string;
+}
+
+export interface DecisionComparisonDifferenceDTO {
+  field: string;
+  label: string;
+  values: Record<string, any>;
+  summary: string;
+}
+
+export interface DecisionComparisonResponseDTO {
+  decisions: DecisionComparisonNodeDTO[];
+  differences: DecisionComparisonDifferenceDTO[];
+  timeline: DecisionComparisonEventItemDTO[];
+  overall_summary: string;
+  total_compared: number;
+  restricted_count: number;
+}
+
 
 export interface ProjectIntelligenceDTO {
   project_id_or_code: string;

@@ -15,8 +15,10 @@ from backend.app.models.context import Employee, EmployeeAlias, Project, Project
 
 from backend.app.core.config import settings
 
-# Force deterministic mock LLM provider during test suite execution
+# Force deterministic mock LLM provider and local demo mode during baseline test suite execution
 settings.LLM_PROVIDER = "mock"
+settings.USE_MOCK_LLM = True
+settings.LOCAL_DEMO_MODE = True
 
 # Test in-memory database with StaticPool so all threads/sessions share the same DB
 TEST_SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"

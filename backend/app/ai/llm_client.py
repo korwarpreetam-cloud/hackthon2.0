@@ -4,9 +4,10 @@ from pydantic import BaseModel
 
 from backend.app.core.config import settings
 from backend.app.ai.schemas import LLMRequest, LLMResponse
-from backend.app.ai.llm_provider import BaseLLMProvider, MockLLMProvider, ProductionLLMProvider
+from backend.app.ai.llm_provider import BaseLLMProvider, get_llm_provider
 from backend.app.ai.retry_handler import execute_with_retry
 from backend.app.ai.structured_output import parse_and_validate_structured_output
+from backend.app.extraction.exceptions import LLMProviderError
 
 logger = logging.getLogger("ai.client")
 
@@ -26,14 +27,7 @@ class LLMClient:
     def provider(self) -> BaseLLMProvider:
         if self._custom_provider:
             return self._custom_provider
-        if settings.LLM_PROVIDER in ["gemini", "openai"] and settings.LLM_API_KEY:
-            return ProductionLLMProvider(
-                api_key=settings.LLM_API_KEY,
-                model=settings.LLM_MODEL,
-                provider_type=settings.LLM_PROVIDER,
-                timeout=float(settings.LLM_TIMEOUT_SECONDS),
-            )
-        return MockLLMProvider()
+        return get_llm_provider()
 
     def generate_structured(
         self,

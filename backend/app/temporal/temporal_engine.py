@@ -50,14 +50,16 @@ class TemporalQueryEngine:
         self.db = db
 
     def _resolve_max_classification(self, caller_role: Optional[str]) -> str:
-        if not caller_role:
-            return "INTERNAL"
-        return self.ROLE_CLASSIFICATION_MAP.get(caller_role.upper(), "INTERNAL")
+        from backend.app.security.permission_engine import ROLE_CLEARANCE_MAP
+        level = ROLE_CLEARANCE_MAP.get((caller_role or "EMPLOYEE").upper(), 2)
+        for cls, rank in self.CLASSIFICATION_RANKS.items():
+            if rank == level:
+                return cls
+        return "INTERNAL"
 
     def _apply_classification_filter(self, query, caller_role: Optional[str]):
-        max_class = self._resolve_max_classification(caller_role)
-        max_rank = self.CLASSIFICATION_RANKS.get(max_class, 1)
-        allowed = [c for c, r in self.CLASSIFICATION_RANKS.items() if r <= max_rank]
+        from backend.app.knowledge_store.access.knowledge_access_service import KnowledgeAccessService
+        allowed = KnowledgeAccessService(self.db).get_allowed_classifications(caller_role or "EMPLOYEE")
         return query.filter(TemporalFact.classification.in_(allowed))
 
     def query_current_state(
@@ -110,7 +112,12 @@ class TemporalQueryEngine:
         ]
 
         if subject_entity_id:
-            filters.append(TemporalFact.subject_entity_id == subject_entity_id)
+            from backend.app.models.context import Project
+            prj = self.db.query(Project).filter(or_(Project.id == subject_entity_id, Project.project_code == subject_entity_id.upper())).first()
+            if prj:
+                filters.append(TemporalFact.subject_entity_id.in_([prj.id, prj.project_code]))
+            else:
+                filters.append(TemporalFact.subject_entity_id == subject_entity_id)
         if subject_type:
             filters.append(TemporalFact.subject_type == subject_type.upper())
         if predicate:
@@ -143,7 +150,12 @@ class TemporalQueryEngine:
         ]
 
         if subject_entity_id:
-            filters.append(TemporalFact.subject_entity_id == subject_entity_id)
+            from backend.app.models.context import Project
+            prj = self.db.query(Project).filter(or_(Project.id == subject_entity_id, Project.project_code == subject_entity_id.upper())).first()
+            if prj:
+                filters.append(TemporalFact.subject_entity_id.in_([prj.id, prj.project_code]))
+            else:
+                filters.append(TemporalFact.subject_entity_id == subject_entity_id)
         if subject_type:
             filters.append(TemporalFact.subject_type == subject_type.upper())
         if predicate:
@@ -193,7 +205,12 @@ class TemporalQueryEngine:
             filters.append(TemporalFact.superseded_at.is_(None))
 
         if subject_entity_id:
-            filters.append(TemporalFact.subject_entity_id == subject_entity_id)
+            from backend.app.models.context import Project
+            prj = self.db.query(Project).filter(or_(Project.id == subject_entity_id, Project.project_code == subject_entity_id.upper())).first()
+            if prj:
+                filters.append(TemporalFact.subject_entity_id.in_([prj.id, prj.project_code]))
+            else:
+                filters.append(TemporalFact.subject_entity_id == subject_entity_id)
         if subject_type:
             filters.append(TemporalFact.subject_type == subject_type.upper())
         if predicate:
@@ -360,9 +377,15 @@ class TemporalQueryEngine:
         Constructs a complete chronological timeline for an entity, showing both
         Event/Valid Time and System Recording/Transaction Time.
         """
+        from backend.app.models.context import Project
+        prj = self.db.query(Project).filter(or_(Project.id == subject_entity_id, Project.project_code == subject_entity_id.upper())).first()
+        target_ids = [subject_entity_id]
+        if prj:
+            target_ids.extend([prj.id, prj.project_code])
+
         query = (
             self.db.query(TemporalFact)
-            .filter(TemporalFact.subject_entity_id == subject_entity_id)
+            .filter(TemporalFact.subject_entity_id.in_(target_ids))
         )
         query = self._apply_classification_filter(query, caller_role)
         facts = query.order_by(TemporalFact.valid_from.asc(), TemporalFact.recorded_at.asc()).all()

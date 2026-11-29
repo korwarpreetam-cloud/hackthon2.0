@@ -54,9 +54,12 @@ export const KnowledgeGraphPage: React.FC = () => {
   const [selectedNode, setSelectedNode] = useState<GraphNodeDTO | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<RelationshipDTO | null>(null);
   const [rootNodeId, setRootNodeId] = useState<string>('rec-demo-prj-alpha');
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [projectsList, setProjectsList] = useState<{ id: string; project_code: string; name: string }[]>([]);
   const [maxDepth, setMaxDepth] = useState<number>(2);
   const [filterType, setFilterType] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [nodeTypeFilter, setNodeTypeFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [loading, setLoading] = useState(true);
@@ -80,6 +83,15 @@ export const KnowledgeGraphPage: React.FC = () => {
   const [pathResults, setPathResults] = useState<GraphPathsResponse | null>(null);
   const [pathLoading, setPathLoading] = useState(false);
 
+  // Load projects list
+  useEffect(() => {
+    api.getProjects()
+      .then((res) => {
+        setProjectsList(res.items || []);
+      })
+      .catch((err) => console.error('Failed to load projects for graph:', err));
+  }, []);
+
   useEffect(() => {
     if (activeTab === 'explorer') {
       loadGraph();
@@ -88,16 +100,27 @@ export const KnowledgeGraphPage: React.FC = () => {
     } else if (activeTab === 'integrity') {
       loadIntegrity();
     }
-  }, [activeTab, rootNodeId, maxDepth, filterType, statusFilter]);
+  }, [activeTab, rootNodeId, selectedProjectId, maxDepth, filterType, statusFilter]);
 
-  const loadGraph = async () => {
+  const loadGraph = async (overrideRoot?: string, overrideProj?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getGraphExplore(rootNodeId, maxDepth, filterType, statusFilter);
+      const root = overrideRoot !== undefined ? overrideRoot : rootNodeId;
+      const proj = overrideProj !== undefined ? overrideProj : selectedProjectId;
+      const data = await api.getGraphExplore(
+        root,
+        maxDepth,
+        filterType === 'ALL' ? undefined : filterType,
+        statusFilter === 'ALL' ? undefined : statusFilter,
+        proj || undefined
+      );
       setGraphData(data);
-      if (data.nodes.length > 0 && !selectedNode) {
-        setSelectedNode(data.nodes[0]);
+      if (data.nodes.length > 0) {
+        const stillPresent = data.nodes.find((n) => n.id === selectedNode?.id);
+        setSelectedNode(stillPresent || data.nodes[0]);
+      } else {
+        setSelectedNode(null);
       }
     } catch (err: any) {
       setError(err.message);
@@ -196,9 +219,31 @@ export const KnowledgeGraphPage: React.FC = () => {
     }
   };
 
+  const handleSelectProjectRoot = (codeOrId: string) => {
+    setSelectedProjectId(codeOrId);
+    if (!codeOrId) {
+      setRootNodeId('rec-demo-prj-alpha');
+      loadGraph('rec-demo-prj-alpha', '');
+    } else {
+      const root = `rec-prj-${codeOrId.toLowerCase().replace('prj-', '')}`;
+      setRootNodeId(root);
+      loadGraph(root, codeOrId);
+    }
+  };
+
+  const handleCenterOnNode = (nodeId: string) => {
+    setRootNodeId(nodeId);
+    setSelectedProjectId('');
+    loadGraph(nodeId, '');
+  };
+
   const filteredNodes = graphData?.nodes.filter((n) => {
-    const matchesSearch = !searchTerm || n.title.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesSearch;
+    const matchesSearch =
+      !searchTerm ||
+      n.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      n.node_type?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesNodeType = nodeTypeFilter === 'ALL' || n.node_type === nodeTypeFilter;
+    return matchesSearch && matchesNodeType;
   }) || [];
 
   return (
@@ -301,22 +346,56 @@ export const KnowledgeGraphPage: React.FC = () => {
         <div className="space-y-4">
           {/* Controls Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 text-xs shadow-sm">
-            <div className="flex items-center gap-3 flex-1 min-w-[280px]">
+            <div className="flex items-center gap-2.5 flex-1 min-w-[320px]">
+              {/* Project Root Selector */}
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                <span className="text-slate-500 font-medium">Root:</span>
+                <select
+                  value={selectedProjectId}
+                  onChange={(e) => handleSelectProjectRoot(e.target.value)}
+                  className="bg-transparent font-semibold text-brand-700 focus:outline-none cursor-pointer max-w-[170px] truncate"
+                >
+                  <option value="">Section 19 Demo Graph</option>
+                  {projectsList.map((p) => (
+                    <option key={p.id} value={p.project_code}>
+                      {p.project_code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Node Search */}
               <div className="relative flex-1">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Filter nodes in view..."
+                  placeholder="Filter nodes..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 placeholder:text-slate-400 focus:outline-none"
                 />
               </div>
 
+              {/* Node Type Filter */}
+              <select
+                value={nodeTypeFilter}
+                onChange={(e) => setNodeTypeFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none font-medium"
+              >
+                <option value="ALL">All Node Types</option>
+                <option value="PROJECT">PROJECT</option>
+                <option value="DECISION">DECISION</option>
+                <option value="CLAIM">CLAIM</option>
+                <option value="EVENT">EVENT</option>
+                <option value="ENTITY">ENTITY</option>
+                <option value="DOCUMENT">DOCUMENT</option>
+              </select>
+
+              {/* Relationship Type Filter */}
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none"
               >
                 <option value="ALL">All Relationships</option>
                 <option value="OWNS">OWNS</option>
@@ -328,10 +407,11 @@ export const KnowledgeGraphPage: React.FC = () => {
                 <option value="SUPERSEDES">SUPERSEDES</option>
               </select>
 
+              {/* Verification Status Filter */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="VERIFIED">VERIFIED Only</option>
@@ -378,6 +458,34 @@ export const KnowledgeGraphPage: React.FC = () => {
                   <RotateCcw className="w-4 h-4" />
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Visual Legend Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] bg-slate-100/90 px-4 py-2 rounded-xl border border-slate-200/80">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-slate-500 font-bold uppercase text-[10px] tracking-wider">Node Types:</span>
+              {Object.entries(TYPE_COLORS).map(([type, color]) => (
+                <span key={type} className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color }}></span>
+                  {type}
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-3 border-l border-slate-300 pl-3">
+              <span className="text-slate-500 font-bold uppercase text-[10px] tracking-wider">Verification:</span>
+              <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Verified
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                <span className="w-2 h-2 rounded-full bg-amber-400"></span> Candidate
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                <span className="w-2 h-2 rounded-full bg-rose-500"></span> Disputed
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                <span className="w-2 h-2 rounded-full bg-slate-400"></span> Superseded
+              </span>
             </div>
           </div>
 
@@ -473,18 +581,30 @@ export const KnowledgeGraphPage: React.FC = () => {
                     <div className="p-3 bg-brand-50/60 border border-brand-200 rounded-lg space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-bold text-brand-800">{selectedEdge.relationship_type}</span>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          selectedEdge.verification_status === 'VERIFIED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : selectedEdge.verification_status === 'SUPERSEDED'
-                            ? 'bg-slate-200 text-slate-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            selectedEdge.verification_status === 'VERIFIED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : selectedEdge.verification_status === 'SUPERSEDED'
+                              ? 'bg-slate-200 text-slate-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
                           {selectedEdge.verification_status}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-600">
-                        Confidence Score: <span className="font-bold text-slate-900">{Math.round(selectedEdge.confidence_score * 100)}%</span>
+                      <div className="text-[11px] text-slate-600 flex items-center justify-between">
+                        <span>
+                          Confidence: <strong className="text-slate-900">{Math.round(selectedEdge.confidence_score * 100)}%</strong>
+                        </span>
+                        {selectedEdge.source_document_id && (
+                          <span className="font-mono text-[10px] bg-white border border-brand-200 text-brand-800 px-1.5 py-0.5 rounded">
+                            Doc: {selectedEdge.source_document_id}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono bg-white/70 p-1.5 rounded border border-brand-100">
+                        <span className="font-semibold text-slate-600">Why Connected:</span> {selectedEdge.source_record_id} → [{selectedEdge.relationship_type}] → {selectedEdge.target_record_id}
                       </div>
                     </div>
 
@@ -616,13 +736,13 @@ export const KnowledgeGraphPage: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="pt-2">
+                    <div className="pt-2 flex items-center gap-2">
                       <button
-                        onClick={() => setRootNodeId(selectedNode.id)}
-                        className="w-full py-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-lg text-xs shadow-sm transition-colors text-center flex items-center justify-center gap-1.5"
+                        onClick={() => handleCenterOnNode(selectedNode.id)}
+                        className="flex-1 py-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-lg text-xs shadow-sm transition-colors text-center flex items-center justify-center gap-1.5"
                       >
                         <Network className="w-3.5 h-3.5" />
-                        Set as Root & Traverse Outward
+                        Center Graph on Node
                       </button>
                     </div>
                   </div>

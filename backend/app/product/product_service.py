@@ -62,50 +62,62 @@ class ProductExperienceService:
 
     def get_overview_dashboard(
         self,
-        caller_role: str = "INTERNAL_USER",
+        caller_role: str = "EMPLOYEE",
         caller_user_id: Optional[str] = None,
     ) -> OverviewDashboardResponse:
         """
-        Assembles verified metrics, activity logs, health indicators,
+        Assembles verified, permission-filtered metrics, activity logs, health indicators,
         and personal tasks from existing database records.
         """
-        # 1. Real Counts
-        doc_count = self.db.query(func.count(Document.id)).scalar() or 0
-        rec_count = self.db.query(func.count(KnowledgeRecord.id)).scalar() or 0
-        
-        decision_count = (
-            self.db.query(func.count(KnowledgeRecord.id))
-            .filter(KnowledgeRecord.record_type == KnowledgeRecordType.DECISION.value)
-            .scalar() or 0
+        from backend.app.knowledge_store.access.knowledge_access_service import KnowledgeAccessService
+        from backend.app.models.context import DocumentAccessPolicy
+
+        allowed_classes = KnowledgeAccessService(self.db).get_allowed_classifications(caller_role)
+
+        def _is_doc_allowed(doc_id: str) -> bool:
+            pol = self.db.query(DocumentAccessPolicy).filter(DocumentAccessPolicy.document_id == doc_id).first()
+            if not pol:
+                return "INTERNAL" in allowed_classes
+            if pol.is_quarantined and (caller_role or "").upper() not in ["ADMIN", "SYSTEM", "SECURITY_OFFICER"]:
+                return False
+            return (pol.classification or "INTERNAL").upper() in allowed_classes
+
+        # 1. Real Counts (permission-filtered)
+        all_docs = self.db.query(Document).order_by(desc(Document.created_at)).all()
+        allowed_docs = [d for d in all_docs if _is_doc_allowed(d.id)]
+        doc_count = len(allowed_docs)
+
+        rec_base = self.db.query(KnowledgeRecord).filter(
+            KnowledgeRecord.classification.in_(allowed_classes),
+            KnowledgeRecord.is_quarantined == False,
         )
-        
-        claim_count = (
-            self.db.query(func.count(KnowledgeRecord.id))
-            .filter(KnowledgeRecord.record_type == KnowledgeRecordType.CLAIM.value)
-            .scalar() or 0
-        )
-        
+        rec_count = rec_base.count()
+
+        decision_count = rec_base.filter(
+            KnowledgeRecord.record_type == KnowledgeRecordType.DECISION.value
+        ).count()
+
+        claim_count = rec_base.filter(
+            KnowledgeRecord.record_type == KnowledgeRecordType.CLAIM.value
+        ).count()
+
         project_count = self.db.query(func.count(Project.id)).scalar() or 0
-        
+
         pending_reviews = (
             self.db.query(func.count(HumanReviewTask.id))
             .filter(HumanReviewTask.status == "PENDING")
             .scalar() or 0
         )
-        
+
         active_conflicts = (
             self.db.query(func.count(ContradictionAssessment.id))
             .filter(ContradictionAssessment.is_genuine_contradiction == True)
             .scalar() or 0
         )
-        
+
         # Recently updated knowledge (last 7 days or total created/modified)
         seven_days_ago = utc_now() - timedelta(days=7)
-        recently_updated = (
-            self.db.query(func.count(KnowledgeRecord.id))
-            .filter(KnowledgeRecord.updated_at >= seven_days_ago)
-            .scalar() or 0
-        )
+        recently_updated = rec_base.filter(KnowledgeRecord.updated_at >= seven_days_ago).count()
         if recently_updated == 0 and rec_count > 0:
             recently_updated = rec_count
 
@@ -120,22 +132,20 @@ class ProductExperienceService:
             recently_updated_knowledge=recently_updated,
         )
 
-        # 2. Knowledge Health Indicators
-        unverified_claims = (
-            self.db.query(func.count(KnowledgeRecord.id))
-            .filter(
-                KnowledgeRecord.record_type == KnowledgeRecordType.CLAIM.value,
-                KnowledgeRecord.validation_status.in_(["UNVERIFIED", "CONTRADICTED", "PARTIALLY_SUPPORTED"])
-            )
-            .scalar() or 0
-        )
-        
+        # 2. Knowledge Health Indicators (permission-filtered)
+        unverified_claims = rec_base.filter(
+            KnowledgeRecord.record_type == KnowledgeRecordType.CLAIM.value,
+            KnowledgeRecord.validation_status.in_(["UNVERIFIED", "CONTRADICTED", "PARTIALLY_SUPPORTED"])
+        ).count()
+
         unverified_approvals = (
             self.db.query(func.count(KnowledgeDecision.id))
+            .join(KnowledgeRecord, KnowledgeDecision.knowledge_record_id == KnowledgeRecord.id)
             .filter(
+                KnowledgeRecord.classification.in_(allowed_classes),
                 KnowledgeDecision.authority_status.in_(
                     ["APPROVER_AUTHORITY_UNVERIFIED", "EXCEEDS_APPROVAL_LIMIT", "CYCLE_DETECTED"]
-                )
+                ),
             )
             .scalar() or 0
         )
@@ -157,7 +167,7 @@ class ProductExperienceService:
 
         # 3. Recent Activities (Real records)
         activities: List[RecentActivityItemDTO] = []
-        recent_docs = self.db.query(Document).order_by(desc(Document.created_at)).limit(5).all()
+        recent_docs = allowed_docs[:5]
         for doc in recent_docs:
             activities.append(
                 RecentActivityItemDTO(
@@ -172,7 +182,7 @@ class ProductExperienceService:
             )
 
         recent_recs = (
-            self.db.query(KnowledgeRecord)
+            rec_base
             .order_by(desc(KnowledgeRecord.created_at))
             .limit(5)
             .all()
@@ -201,10 +211,10 @@ class ProductExperienceService:
         activities.sort(key=lambda a: a.timestamp, reverse=True)
         activities = activities[:10]
 
-        # 4. Recent Decisions
+        # 4. Recent Decisions (permission-filtered)
         recent_decisions = []
         dec_records = (
-            self.db.query(KnowledgeRecord)
+            rec_base
             .filter(KnowledgeRecord.record_type == KnowledgeRecordType.DECISION.value)
             .order_by(desc(KnowledgeRecord.created_at))
             .limit(5)

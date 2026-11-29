@@ -1,0 +1,24 @@
+{
+  "sprint_name": "Cedar Sprint 12 (Mobile Field MVP)",
+  "document_id": "DOC-CDR-006",
+  "project": "PRJ-CDR",
+  "classification": "INTERNAL",
+  "date": "2026-10-25",
+  "issues": [
+    {
+      "key": "CDR-101",
+      "title": "Flutter Bluetooth Low Energy Beacon Integration",
+      "assignee": "ben_cedar",
+      "status": "IN_PROGRESS",
+      "priority": "HIGH"
+    },
+    {
+      "key": "CDR-102",
+      "title": "Resolve Okta vs Offline Biometric Conflict with Security Board",
+      "assignee": "chloe_chen",
+      "status": "BLOCKED_PENDING_REVIEW",
+      "priority": "CRITICAL",
+      "note": "Contradiction between SecOps Okta policy and Field Ops offline requirement remains unresolved."
+    }
+  ]
+}

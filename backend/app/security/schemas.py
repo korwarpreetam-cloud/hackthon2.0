@@ -86,3 +86,19 @@ class UpdateUserPermissionsRequest(BaseModel):
     custom_permissions: List[str]
     denied_permissions: List[str]
     reason: str
+
+
+class EvaluateAccessRequest(BaseModel):
+    resource_type: str = "DOCUMENT"  # DOCUMENT, DECISION, KNOWLEDGE_RECORD
+    resource_id: str
+    break_glass_reason: Optional[str] = None
+
+
+class EvaluateAccessResponse(BaseModel):
+    decision: str  # GRANTED, DENIED
+    explanation: str
+    user_id: str
+    user_role: str
+    clearance_level: str
+    user_projects: List[str]
+    is_quarantined: bool = False

@@ -27,6 +27,7 @@ import {
   XCircle,
   Layers,
   ArrowUpRight,
+  AlertCircle,
 } from 'lucide-react';
 
 export const HistoryPage: React.FC = () => {
@@ -60,10 +61,34 @@ export const HistoryPage: React.FC = () => {
   const [seedStatus, setSeedStatus] = useState<string | null>(null);
   const [validationReport, setValidationReport] = useState<TemporalValidationReportDTO | null>(null);
 
+  // Dynamic projects list
+  const [projectsList, setProjectsList] = useState<{ id: string; project_code: string; name: string }[]>([]);
+
+  useEffect(() => {
+    api.getProjects()
+      .then((res) => {
+        const items = res.items || [];
+        setProjectsList(items);
+        const hasCloud = items.some((p: any) => p.project_code === 'PRJ-CLOUD' || p.id === 'prj-cloud-mig');
+        if (!hasCloud && items.length > 0 && selectedEntityId === 'prj-cloud-mig') {
+          // Keep prj-cloud-mig as default demo, but projects are available
+        }
+      })
+      .catch((err) => console.error('Failed to load projects for history:', err));
+  }, []);
+
   // Load initial explorer data
   useEffect(() => {
     loadEntityState();
   }, [selectedEntityId, validDate, knownDate]);
+
+  useEffect(() => {
+    if (activeTab === 'timeline') {
+      loadTimeline();
+    } else if (activeTab === 'comparison') {
+      runComparison();
+    }
+  }, [activeTab, selectedEntityId]);
 
   const loadEntityState = async () => {
     setLoadingState(true);
@@ -245,11 +270,16 @@ export const HistoryPage: React.FC = () => {
               <select
                 value={selectedEntityId}
                 onChange={(e) => setSelectedEntityId(e.target.value)}
-                className="w-full text-xs bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:ring-2 focus:ring-indigo-500"
+                className="w-full text-xs bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:ring-2 focus:ring-indigo-500 font-medium"
               >
-                <option value="prj-cloud-mig">PRJ-CLOUD — Cloud Migration 2026 (Demo Project)</option>
-                <option value="prj-phoenix">PRJ-PHOENIX — Project Phoenix</option>
-                <option value="prj-titan">PRJ-TITAN — Project Titan</option>
+                <option value="prj-cloud-mig">PRJ-CLOUD — Cloud Migration 2026 (Demo Dataset)</option>
+                {projectsList
+                  .filter((p) => p.project_code !== 'PRJ-CLOUD' && p.id !== 'prj-cloud-mig')
+                  .map((p) => (
+                    <option key={p.id} value={p.project_code}>
+                      {p.project_code} — {p.name}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -358,8 +388,33 @@ export const HistoryPage: React.FC = () => {
                   </div>
 
                   {entityState.active_facts.length === 0 ? (
-                    <div className="text-center py-10 text-xs text-slate-400">
-                      No matching temporal facts recorded in this time slice.
+                    <div className="text-center py-10 px-4 bg-slate-50/70 rounded-xl border border-slate-100 space-y-3">
+                      <AlertCircle className="w-8 h-8 text-slate-400 mx-auto" />
+                      <div className="text-xs font-semibold text-slate-800">
+                        0 Bitemporal Facts Active at this Point in Time
+                      </div>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                        No historical facts match Valid Time: <strong>{validDate || 'Latest'}</strong> and Transaction Time: <strong>{knownDate || 'Latest'}</strong> for <strong>{entityState.canonical_name}</strong>.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                        <button
+                          onClick={() => {
+                            setSelectedEntityId('prj-cloud-mig');
+                            setValidDate('2026-01-03');
+                            setKnownDate('2026-01-05');
+                          }}
+                          className="px-3 py-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg text-xs font-semibold transition-colors"
+                        >
+                          Load Cloud Migration Demo (Jan 3, 2026)
+                        </button>
+                        <button
+                          onClick={handleSeedDemo}
+                          className="px-3 py-1.5 bg-indigo-600 text-white hover:bg-indigo-700 rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Seed Demo Scenario
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
@@ -415,7 +470,9 @@ export const HistoryPage: React.FC = () => {
                     Verified Evidence Provenance ({entityState.evidence_citations.length})
                   </h3>
                   {entityState.evidence_citations.length === 0 ? (
-                    <div className="text-xs text-slate-400 py-3">No direct citations linked.</div>
+                    <div className="text-xs text-slate-400 py-4 px-3 bg-slate-50/50 rounded-xl border border-slate-100 text-center">
+                      No direct citations linked to this specific temporal slice. As new facts and revisions are ingested, provenance citations will appear here.
+                    </div>
                   ) : (
                     <div className="space-y-2">
                       {entityState.evidence_citations.map((c, i) => (
@@ -443,20 +500,36 @@ export const HistoryPage: React.FC = () => {
       {/* TAB 2: CHRONOLOGICAL TIMELINE */}
       {activeTab === 'timeline' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-4 gap-4">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Chronological Event Timeline</h2>
               <p className="text-xs text-slate-500">
                 Independent tracking of Event Time (Reality) vs Recording Time (System Ingestion).
               </p>
             </div>
-            <button
-              onClick={loadTimeline}
-              className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Refresh
-            </button>
+            <div className="flex items-center gap-3">
+              <select
+                value={selectedEntityId}
+                onChange={(e) => setSelectedEntityId(e.target.value)}
+                className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800 font-medium"
+              >
+                <option value="prj-cloud-mig">PRJ-CLOUD (Demo)</option>
+                {projectsList
+                  .filter((p) => p.project_code !== 'PRJ-CLOUD' && p.id !== 'prj-cloud-mig')
+                  .map((p) => (
+                    <option key={p.id} value={p.project_code}>
+                      {p.project_code} — {p.name}
+                    </option>
+                  ))}
+              </select>
+              <button
+                onClick={loadTimeline}
+                className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {loadingTimeline && <LoadingState message="Loading timeline..." />}

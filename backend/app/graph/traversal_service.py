@@ -143,9 +143,23 @@ class BoundedGraphTraversalService:
                 return GraphExploreResponse(nodes=[], relationships=[], total_nodes=0, total_relationships=0, depth=bounded_depth)
             start_node_id = first_rec.id
 
-        start_record = self.db.query(KnowledgeRecord).filter(KnowledgeRecord.id == start_node_id).first()
+        from sqlalchemy import or_, and_
+        start_record = (
+            self.db.query(KnowledgeRecord)
+            .filter(
+                or_(
+                    KnowledgeRecord.id == start_node_id,
+                    KnowledgeRecord.id == f"rec-{start_node_id}",
+                    KnowledgeRecord.canonical_identifier == start_node_id.upper(),
+                    and_(KnowledgeRecord.project_id == start_node_id, KnowledgeRecord.record_type == "PROJECT"),
+                )
+            )
+            .first()
+        )
         if not start_record:
             return GraphExploreResponse(nodes=[], relationships=[], total_nodes=0, total_relationships=0, start_node_id=start_node_id, depth=bounded_depth)
+
+        start_node_id = start_record.id
 
         # Authorization check on start node
         if user:
@@ -190,8 +204,16 @@ class BoundedGraphTraversalService:
                 if not neighbor:
                     continue
 
-                # Permission check on neighbor node
+                # Permission check on relationship edge & neighbor node
                 if user:
+                    e_dec, _ = self.permission_engine.evaluate_resource_access(
+                        user=user,
+                        resource_org_id=edge.organization_id,
+                        classification=edge.classification or "INTERNAL",
+                        is_quarantined=edge.is_restricted,
+                    )
+                    if e_dec != AccessDecision.GRANTED:
+                        continue
                     n_dec, _ = self.permission_engine.evaluate_knowledge_record_access(user, neighbor)
                     if n_dec != AccessDecision.GRANTED:
                         continue
@@ -291,6 +313,14 @@ class BoundedGraphTraversalService:
                     continue
 
                 if user:
+                    e_dec, _ = self.permission_engine.evaluate_resource_access(
+                        user=user,
+                        resource_org_id=edge.organization_id,
+                        classification=edge.classification or "INTERNAL",
+                        is_quarantined=edge.is_restricted,
+                    )
+                    if e_dec != AccessDecision.GRANTED:
+                        continue
                     n_dec, _ = self.permission_engine.evaluate_knowledge_record_access(user, neighbor_rec)
                     if n_dec != AccessDecision.GRANTED:
                         continue

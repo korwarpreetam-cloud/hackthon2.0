@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     # Ingestion Configuration
-    MAX_FILE_SIZE_BYTES: int = 50 * 1024 * 1024  # 50 MB
+    MAX_FILE_SIZE_BYTES: int = 25 * 1024 * 1024  # 25 MB max upload limit
     ALLOWED_EXTENSIONS: List[str] = [
         "pdf", "docx", "csv", "txt", "json", "md", "log"
     ]
@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: int = 60
     LLM_MAX_RETRIES: int = 3
     EXTRACTION_PROMPT_VERSION: str = "1.0.0"
+    USE_MOCK_LLM: bool = os.getenv("USE_MOCK_LLM", "false").lower() == "true"
+
+    # Security & Auth Configuration
+    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "")
+    TRUSTED_API_KEYS: str = os.getenv("TRUSTED_API_KEYS", "")
+    LOCAL_DEMO_MODE: bool = os.getenv("LOCAL_DEMO_MODE", "true" if os.getenv("ENVIRONMENT", "development").lower() != "production" else "false").lower() == "true"
 
     model_config = SettingsConfigDict(
         env_file=".env",

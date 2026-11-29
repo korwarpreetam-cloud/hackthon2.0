@@ -1,0 +1,20 @@
+[
+  {
+    "timestamp": "2026-10-14T09:12:00Z",
+    "author": "dave_junior",
+    "channel": "#phoenix-engineering",
+    "text": "Hey team, looking at our QA automation pipeline. Can we push the release to Wednesday, November 18 instead to get an extra regression test pass?"
+  },
+  {
+    "timestamp": "2026-10-14T09:18:22Z",
+    "author": "tariq_vance",
+    "channel": "#phoenix-engineering",
+    "text": "Wednesday is only an informal suggestion. The approved executive board decision remains strictly Tuesday, November 17. No change has been authorized."
+  },
+  {
+    "timestamp": "2026-10-14T09:21:05Z",
+    "author": "paula_product",
+    "channel": "#phoenix-engineering",
+    "text": "Confirming Tariq: Wednesday Nov 18 is unapproved. Any change to the approved Nov 17 date requires formal VP review from Elena."
+  }
+]

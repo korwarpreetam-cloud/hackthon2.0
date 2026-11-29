@@ -46,15 +46,26 @@ class DocumentService:
         Save file to configured storage directory or Supabase Storage.
         Returns the persistent reference path.
         """
-        os.makedirs(settings.STORAGE_LOCAL_DIR, exist_ok=True)
+        storage_dir = settings.STORAGE_LOCAL_DIR
+        os.makedirs(storage_dir, exist_ok=True)
         # Store using content_hash to prevent filename collisions and duplicate storage
         _, ext = os.path.splitext(filename)
         storage_filename = f"{content_hash}{ext}"
-        storage_path = os.path.join(settings.STORAGE_LOCAL_DIR, storage_filename)
+        storage_path = os.path.join(storage_dir, storage_filename)
         
         if not os.path.exists(storage_path):
-            with open(storage_path, "wb") as f:
+            # Write atomically: concurrent ingestion of the same content must not
+            # expose a partially written source file to readers.
+            temp_path = f"{storage_path}.{uuid.uuid4().hex}.tmp"
+            with open(temp_path, "xb") as f:
                 f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.replace(temp_path, storage_path)
+            finally:
+                if os.path.exists(temp_path):
+                    os.unlink(temp_path)
                 
         return storage_path
 
@@ -72,6 +83,10 @@ class DocumentService:
         version_number: Optional[int] = None,
         recorded_at: Optional[datetime] = None,
         allow_duplicate_return: bool = True,
+        storage_dir: Optional[str] = None,
+        classification: Optional[str] = "INTERNAL",
+        uploader_id: Optional[str] = None,
+        organization_id: Optional[str] = "org-acme",
     ) -> Layer2DocumentOutput:
         """
         Ingest, understand, chunk, and persist an organizational record.
@@ -135,6 +150,13 @@ class DocumentService:
                 version_number=resolution.next_version_number,
                 recorded_at=recorded_at,
             )
+            cls_upper = (classification or "INTERNAL").upper()
+            meta_dict["classification"] = cls_upper
+            meta_dict["organization_id"] = organization_id or "org-acme"
+            if uploader_id:
+                meta_dict["uploader_id"] = uploader_id
+            if project_id:
+                meta_dict.setdefault("source_metadata", {})["project_id"] = project_id
 
             # 6. Intelligent Chunking
             current_status = ProcessingStatus.CHUNKING
@@ -159,6 +181,15 @@ class DocumentService:
                 content_hash=content_hash,
             )
 
+            final_status = ProcessingStatus.COMPLETED.value
+            if raw_doc.is_ocr_needed:
+                # Strip page markers to check if any real text was extracted
+                non_marker = cleaned_text.replace("--- Page", "").strip()
+                if len(non_marker) < 30:
+                    final_status = ProcessingStatus.OCR_REQUIRED.value
+                else:
+                    final_status = ProcessingStatus.PARTIAL.value
+
             db_doc = Document(
                 id=doc_id,
                 source_id=source_id,
@@ -174,10 +205,11 @@ class DocumentService:
                 cleaned_text=cleaned_text,
                 metadata_json=meta_dict,
                 recorded_at=recorded_at,
-                processing_status=ProcessingStatus.COMPLETED.value,
+                processing_status=final_status,
                 file_storage_path=storage_path,
             )
             db.add(db_doc)
+            db.flush()
 
             # Add chunks
             for chk in chunk_creates:
@@ -195,6 +227,35 @@ class DocumentService:
                     metadata_json=chk.metadata,
                 )
                 db.add(db_chunk)
+
+            # Persist DocumentAccessPolicy for RBAC/ABAC enforcement
+            from backend.app.models.context import DocumentAccessPolicy, DocumentOwnership
+            allowed_roles = ["EMPLOYEE", "DEVELOPER", "TECH_LEAD", "LEAD", "PRODUCT_MANAGER", "ADMIN", "EXECUTIVE"]
+            if cls_upper == "CONFIDENTIAL":
+                allowed_roles = ["TECH_LEAD", "LEAD", "PRODUCT_MANAGER", "ADMIN", "EXECUTIVE", "SENIOR_ANALYST"]
+            elif cls_upper == "RESTRICTED":
+                allowed_roles = ["TECH_LEAD", "LEAD", "ADMIN", "EXECUTIVE"]
+
+            pol = DocumentAccessPolicy(
+                document_id=doc_id,
+                classification=cls_upper,
+                allowed_projects=[project_id] if project_id else [],
+                allowed_roles=allowed_roles,
+                allowed_users=[uploader_id] if uploader_id else [],
+                is_quarantined=False,
+                policy_source="INGESTION_UPLOAD",
+            )
+            db.add(pol)
+
+            if uploader_id:
+                ownership = DocumentOwnership(
+                    document_id=doc_id,
+                    ownership_role="UPLOADER",
+                    person_id=uploader_id,
+                    resolution_status="RESOLVED",
+                    confidence=1.0,
+                )
+                db.add(ownership)
 
             db.commit()
             db.refresh(db_doc)

@@ -83,45 +83,51 @@ class PermissionContextResolver:
         caller_auth: Optional[Dict[str, Any]],
     ) -> bool:
         """
-        Deterministic permission enforcement.
+        Deterministic permission enforcement unified with PermissionEvaluationEngine.
         Never allows LLMs to grant access.
         """
-        if policy.is_quarantined:
-            # Quarantined documents are accessible ONLY to system admin
-            if caller_auth and (caller_auth.get("role") or "").lower() in ["admin", "developer", "service", "system"]:
-                return True
-            return False
+        from backend.app.security.permission_engine import CLASSIFICATION_LEVELS, ROLE_CLEARANCE_MAP
 
-        if policy.classification == ClassificationLabel.PUBLIC.value:
+        if policy.classification == ClassificationLabel.PUBLIC.value and not policy.is_quarantined:
             return True
 
         if not caller_auth:
-            # Unauthenticated caller has zero access to non-public documents
             return False
 
-        caller_role = (caller_auth.get("role") or "").lower()
+        caller_role = (caller_auth.get("role") or "EMPLOYEE").upper()
         caller_user_id = str(caller_auth.get("sub") or "")
         caller_dept = caller_auth.get("department", "")
 
-        # Service / Admin / Developer bypass for backend pipelines
-        if caller_role in ["admin", "developer", "service", "system"]:
-            return True
+        if policy.is_quarantined:
+            return caller_role in ["ADMIN", "SYSTEM", "SECURITY_OFFICER"]
 
-        # Check explicit user whitelist
+        # Explicit user grant
         if policy.allowed_users and caller_user_id in policy.allowed_users:
             return True
 
-        # Check role whitelist
-        allowed_roles_lower = [r.lower() for r in (policy.allowed_roles or [])]
-        if allowed_roles_lower and caller_role in allowed_roles_lower:
+        # Classification clearance check using the shared ROLE_CLEARANCE_MAP
+        user_clearance = ROLE_CLEARANCE_MAP.get(caller_role, 1)
+        req_level = CLASSIFICATION_LEVELS.get((policy.classification or "INTERNAL").upper(), 2)
+        if user_clearance < req_level:
+            return False
+
+        # Admin / Executive / Service within tenant
+        if caller_role in ["ADMIN", "EXECUTIVE", "SYSTEM", "SERVICE"]:
             return True
 
-        # Check department whitelist
-        if policy.allowed_departments and caller_dept in policy.allowed_departments:
-            return True
+        # Scoped role whitelist (if explicitly configured on document)
+        allowed_roles_upper = [r.upper() for r in (policy.allowed_roles or [])]
+        if allowed_roles_upper and caller_role not in allowed_roles_upper:
+            if "EMPLOYEE" in allowed_roles_upper and caller_role in ["DEVELOPER", "ENGINEER", "ANALYST"]:
+                pass
+            else:
+                return False
 
-        # Deny by default
-        return False
+        # Scoped department whitelist (if explicitly configured on document)
+        if policy.allowed_departments and caller_dept not in policy.allowed_departments:
+            return False
+
+        return True
 
     def build_access_context_output(
         self,

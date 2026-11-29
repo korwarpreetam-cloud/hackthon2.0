@@ -1,0 +1,16 @@
+HISTORICAL PROPOSAL MEMORANDUM (SUPERSEDED / OUTDATED)
+Document ID: MEMO-ATL-SPARK-LEGACY
+Classification: INTERNAL
+Effective Date (Valid Time): 2026-07-01
+Ingested (Recorded Time): 2026-11-20 (Late-Arriving Document)
+Project: PRJ-ATL (Project Atlas)
+Author: Rahul Sharma (Former Infrastructure Consultant)
+
+Subject: Proposal for Spark on AWS EMR Data Architecture
+
+This memo records the preliminary recommendation from July 1, 2026 proposing that Project Atlas deploy
+Apache Spark 3.4 on AWS EMR with an initial hardware budget of ₹30 Lakhs.
+
+NOTE: This document reflects obsolete historical discussion prior to the formal August 15 board approval
+of Snowflake + dbt Cloud at ₹45 Lakhs. This memo was ingested late for archival audit records and MUST NOT
+supersede the authoritative August 15 decision.

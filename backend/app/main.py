@@ -61,10 +61,18 @@ app.include_router(graph_router, prefix=settings.API_V1_STR)
 
 @app.get("/health", tags=["Health"])
 def health_check():
+    is_mock_llm = (
+        settings.ENVIRONMENT.lower() != "production"
+        and (settings.USE_MOCK_LLM or (settings.LLM_PROVIDER or "").lower() == "mock")
+    )
     return {
         "status": "healthy",
         "service": "Organizational Memory and Intelligence System (Layers 1-8)",
         "version": "8.0.0",
+        "environment": settings.ENVIRONMENT,
+        "local_demo_mode": settings.ENVIRONMENT.lower() != "production" and settings.LOCAL_DEMO_MODE,
+        "llm_provider": "mock" if is_mock_llm else settings.LLM_PROVIDER,
+        "is_mock_llm": is_mock_llm,
     }
 
 

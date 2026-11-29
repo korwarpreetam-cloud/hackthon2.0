@@ -13,6 +13,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
 from backend.app.core.database import get_db
 from backend.app.core.exceptions import (
     IngestionError,
@@ -39,6 +40,27 @@ from backend.app.ingestion.document_service import document_service
 router = APIRouter(prefix="/ingestion", tags=["Document Ingestion - Layer 1"])
 
 
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    """
+    Streams an UploadFile in 64KB chunks and aborts immediately if the payload
+    exceeds `max_bytes`, preventing full-file memory buffering of oversized uploads.
+    """
+    chunk_size = 65536
+    chunks: List[bytes] = []
+    total_bytes = 0
+    while True:
+        chunk = await upload.read(chunk_size)
+        if not chunk:
+            break
+        total_bytes += len(chunk)
+        if total_bytes > max_bytes:
+            raise FileSizeLimitError(
+                f"File '{upload.filename}' exceeds maximum allowed size of {max_bytes / (1024 * 1024):.1f}MB."
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post(
     "/upload",
     response_model=Layer2DocumentOutput,
@@ -54,14 +76,49 @@ async def upload_document(
     project_id: Optional[str] = Form(None, description="Associated project code"),
     version_number: Optional[int] = Form(None, description="Explicit version number"),
     recorded_at: Optional[datetime] = Form(None, description="Timestamp when recorded"),
+    classification: Optional[str] = Form("INTERNAL", description="Classification tier (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED)"),
     db: Session = Depends(get_db),
     auth: dict = Depends(get_current_user_or_dev),
 ):
     """
     Ingests an individual file (PDF, DOCX, CSV, TXT, JSON).
-    Transforms it into structured chunks and metadata, yielding standardized Layer 2 output.
+    Streams upload with bounded size enforcement before buffering, then transforms
+    into structured chunks and metadata.
+    Enforces RBAC/ABAC upload permissions: Junior Analysts and non-project members are rejected.
     """
-    content = await file.read()
+    caller_role = (auth.get("role") or "EMPLOYEE").upper()
+    user_id = auth.get("sub")
+    emp_id = auth.get("employee_id")
+
+    # Upload permission check: Junior Analysts and restricted roles cannot upload authoritative resources
+    if caller_role in ["JUNIOR_ANALYST", "AUDITOR", "VIEWER", "RESTRICTED"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access denied: User role '{caller_role}' is not authorized to upload organizational resources.",
+        )
+
+    # Scoped project check: non-admins must be authorized members of target project
+    if project_id and auth.get("auth_type") == "bearer" and caller_role not in ["ADMIN", "SYSTEM_ADMIN", "SECURITY_ADMIN", "EXECUTIVE", "SYSTEM", "SERVICE"]:
+        from backend.app.models.context import Project, ProjectMembership
+        from sqlalchemy import or_
+
+        prj = db.query(Project).filter(or_(Project.id == project_id, Project.project_code == project_id.upper())).first()
+        if prj:
+            membership = db.query(ProjectMembership).filter(
+                ProjectMembership.employee_id == emp_id,
+                ProjectMembership.project_id.in_([prj.id, prj.project_code]),
+            ).first()
+            if not membership:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Access denied: You are not an authorized member of project '{prj.canonical_name}'.",
+                )
+
+    try:
+        content = await _read_upload_bounded(file, settings.MAX_FILE_SIZE_BYTES)
+    except FileSizeLimitError as e:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(e))
+
     if not content:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -81,14 +138,22 @@ async def upload_document(
             project_id=project_id,
             version_number=version_number,
             recorded_at=recorded_at,
+            classification=classification,
+            uploader_id=emp_id or user_id,
+            organization_id=auth.get("org_id", "org-acme"),
         )
         return output
-    except (FileValidationError, FileSizeLimitError, UnsupportedFormatError) as e:
+    except FileSizeLimitError as e:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(e))
+    except (FileValidationError, UnsupportedFormatError) as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except CorruptedFileError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
-    except IngestionError as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+    except IngestionError:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Document ingestion failed due to an internal processing error.",
+        )
 
 
 @router.post(
@@ -113,9 +178,8 @@ async def batch_upload_documents(
 
     for idx, f in enumerate(files):
         source_id = f"{source_prefix}-{idx + 1}"
-        content = await f.read()
-
         try:
+            content = await _read_upload_bounded(f, settings.MAX_FILE_SIZE_BYTES)
             output = document_service.ingest_document(
                 db=db,
                 content=content,

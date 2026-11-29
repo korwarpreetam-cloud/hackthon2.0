@@ -43,7 +43,7 @@ def ask_historical_question(
     strict date interpretation, evidence citations, and reversal notices.
     """
     service = HistoricalIntelligenceService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     return service.answer_historical_query(
         query_text=ask_in.query_text,
         subject_entity_id=ask_in.subject_entity_id,
@@ -55,6 +55,9 @@ class CorrectFactRequest(BaseModel):
     fact_id: str
     new_value: str
     correction_reason: str
+    new_source_document_id: Optional[str] = None
+    new_source_evidence_id: Optional[str] = None
+    new_evidence_quote: Optional[str] = None
 
 
 @router.get("", response_model=BitemporalQueryResponse)
@@ -74,7 +77,7 @@ def get_historical_facts(
     Retrieves facts that were valid at `valid_at` and known to the system as of `known_at`.
     """
     engine = TemporalQueryEngine(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
 
     facts = engine.query_bitemporal(
         valid_at=valid_at,
@@ -142,7 +145,7 @@ def compare_historical_dates(
     Identifies additions, deletions, updates, retroactive adjustments, and citations.
     """
     engine = TemporalQueryEngine(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
 
     return engine.compare_dates(
         date_a=date_a,
@@ -168,7 +171,7 @@ def get_entity_historical_state(
     Employee, Claim) at a specific valid-time and transaction-time coordinate.
     """
     service = HistoricalReconstructionService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     return service.reconstruct_entity_state(
         subject_entity_id=entity_id,
         valid_at=valid_at,
@@ -188,7 +191,7 @@ def get_entity_changes_timeline(
     distinguishing real-world Event Time from System Recording Time.
     """
     engine = TemporalQueryEngine(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     return engine.get_subject_timeline(subject_entity_id=entity_id, caller_role=caller_role)
 
 
@@ -213,8 +216,13 @@ def create_temporal_fact(
     current_user: dict = Depends(get_current_user_or_dev),
 ):
     """Records a new temporal fact with automatic historical continuity preservation."""
+    caller_role = current_user.get("role", "EMPLOYEE")
+    if caller_role.upper() not in ["ADMIN", "EXECUTIVE", "REVIEWER", "SYSTEM", "SERVICE"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges to record authoritative temporal facts.",
+        )
     service = HistoricalReconstructionService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
     caller_user = current_user.get("sub", "api_user")
 
     fact = service.record_temporal_fact(
@@ -236,7 +244,7 @@ def correct_fact_transactionally(
     and records the corrected value while preserving full historical provenance.
     """
     service = HistoricalReconstructionService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     caller_user = current_user.get("sub", "api_user")
 
     try:
@@ -246,8 +254,15 @@ def correct_fact_transactionally(
             correction_reason=corr_in.correction_reason,
             caller_user_id=caller_user,
             caller_role=caller_role,
+            new_source_document_id=corr_in.new_source_document_id,
+            new_source_evidence_id=corr_in.new_source_evidence_id,
+            new_evidence_quote=corr_in.new_evidence_quote,
         )
         return TemporalFactDTO.model_validate(new_fact)
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
@@ -257,7 +272,12 @@ def seed_demo_history(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user_or_dev),
 ):
-    """Seeds the mandatory 5-step demonstration scenario (Jan 1 -> Jan 20)."""
+    """Seeds the mandatory 5-step demonstration scenario (non-production demo mode or ADMIN)."""
+    from backend.app.core.config import settings
+    if settings.ENVIRONMENT.lower() == "production" or (
+        not settings.LOCAL_DEMO_MODE and current_user.get("role", "").upper() != "ADMIN"
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo seeding is disabled.")
     service = HistoricalReconstructionService(db)
     return service.seed_demonstration_scenario()
 
@@ -273,7 +293,7 @@ def get_project_history(
 ):
     """Returns historical reconstruction for a specific project."""
     service = HistoricalReconstructionService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     return service.reconstruct_entity_state(
         subject_entity_id=project_id,
         valid_at=valid_at,
@@ -292,7 +312,7 @@ def get_decision_history(
 ):
     """Returns historical reconstruction for a specific decision."""
     service = HistoricalReconstructionService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     return service.reconstruct_entity_state(
         subject_entity_id=decision_id,
         valid_at=valid_at,
@@ -311,7 +331,7 @@ def get_claim_history(
 ):
     """Returns historical reconstruction for a specific claim."""
     service = HistoricalReconstructionService(db)
-    caller_role = current_user.get("role", "DEVELOPER")
+    caller_role = current_user.get("role", "EMPLOYEE")
     return service.reconstruct_entity_state(
         subject_entity_id=claim_id,
         valid_at=valid_at,

@@ -102,9 +102,12 @@ def get_project_intelligence(
         return service.project_service.analyze_project(
             project_id_or_code=project_id,
             caller_role=caller_role,
+            current_user=current_user,
         )
     except InsufficientEvidenceError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except IntelligenceSecurityError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
 
 
 @router.get("/organization/entities/{entity_id}", response_model=OrganizationalIntelligenceResponse)

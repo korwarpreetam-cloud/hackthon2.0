@@ -149,20 +149,69 @@ class HistoricalReconstructionService:
         new_value: str,
         correction_reason: str,
         caller_user_id: str = "user",
-        caller_role: Optional[str] = "DEVELOPER",
+        caller_role: Optional[str] = "SYSTEM",
+        new_source_document_id: Optional[str] = None,
+        new_source_evidence_id: Optional[str] = None,
+        new_source_chunk_id: Optional[str] = None,
+        new_evidence_quote: Optional[str] = None,
     ) -> TemporalFact:
         """
-        Performs an audited correction: closes the old fact in transaction time
-        (superseded_at = now) and creates a new corrected fact with the same valid-time period.
+        Performs an audited, concurrency-safe, evidence-backed correction:
+        1. Authorizes the actor BEFORE reading/mutating target details.
+        2. Atomically closes the old fact in transaction time (superseded_at IS NULL guard).
+        3. Never copies old evidence to mark the new value SUPPORTED at 1.0 confidence;
+           requires new evidence or marks the corrected fact REQUIRES_REVIEW.
         """
+        effective_role = (caller_role or "SYSTEM").upper()
+        if effective_role not in ["ADMIN", "EXECUTIVE", "REVIEWER", "SYSTEM", "SECURITY_OFFICER"]:
+            raise PermissionError("Insufficient privileges: Reviewer, Executive, or Admin role required to issue corrections.")
+
+        if not correction_reason or not correction_reason.strip():
+            raise ValueError("A non-empty correction_reason is required.")
+
         now = utc_now()
         old_fact = self.db.query(TemporalFact).filter(TemporalFact.id == fact_id).first()
         if not old_fact:
             raise ValueError(f"Temporal fact with ID {fact_id} not found.")
 
-        # Close old fact in transaction time
-        old_fact.superseded_at = now
-        old_fact.status = TemporalFactStatus.HISTORICALLY_SUPERSEDED.value
+        # Check classification clearance against target fact before mutating
+        from backend.app.knowledge_store.access.knowledge_access_service import KnowledgeAccessService
+        allowed_classes = KnowledgeAccessService(self.db).get_allowed_classifications(effective_role)
+        if (old_fact.classification or "INTERNAL").upper() not in allowed_classes:
+            raise PermissionError("Access denied: insufficient clearance for target fact.")
+
+        if old_fact.superseded_at is not None:
+            raise RuntimeError(f"Conflict: Temporal fact '{fact_id}' was already superseded.")
+
+        # Atomic conditional update to prevent concurrent double-supersession
+        updated_rows = (
+            self.db.query(TemporalFact)
+            .filter(
+                TemporalFact.id == fact_id,
+                TemporalFact.superseded_at.is_(None),
+            )
+            .update(
+                {
+                    TemporalFact.superseded_at: now,
+                    TemporalFact.status: TemporalFactStatus.HISTORICALLY_SUPERSEDED.value,
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated_rows != 1:
+            self.db.rollback()
+            raise RuntimeError(f"Concurrent modification detected: Temporal fact '{fact_id}' was already superseded.")
+
+        # Determine evidence & validation state strictly from NEW evidence (never copy old evidence)
+        has_new_evidence = bool(new_source_document_id or new_source_evidence_id)
+        if new_source_document_id:
+            doc_exists = self.db.query(Document).filter(Document.id == new_source_document_id).first()
+            if not doc_exists:
+                self.db.rollback()
+                raise ValueError(f"Referenced new_source_document_id '{new_source_document_id}' does not exist.")
+
+        validation_status = "SUPPORTED" if has_new_evidence else "REQUIRES_REVIEW"
+        confidence_score = 0.9 if has_new_evidence else 0.4
 
         # Create corrected fact
         new_fact = TemporalFact(
@@ -180,18 +229,25 @@ class HistoricalReconstructionService:
             superseded_at=None,
             status=TemporalFactStatus.TEMPORALLY_VALID.value,
             change_type=TemporalChangeType.CORRECTION.value,
-            change_reason=correction_reason,
+            change_reason=correction_reason.strip(),
             is_retroactive=True,
-            source_document_id=old_fact.source_document_id,
-            source_evidence_id=old_fact.source_evidence_id,
-            source_chunk_id=old_fact.source_chunk_id,
-            source_document_version=old_fact.source_document_version,
-            source_document_date=old_fact.source_document_date,
-            validation_status="SUPPORTED",
-            confidence_score=1.0,
+            source_document_id=new_source_document_id,
+            source_evidence_id=new_source_evidence_id,
+            source_chunk_id=new_source_chunk_id,
+            source_document_version=1 if new_source_document_id else old_fact.source_document_version,
+            source_document_date=now if has_new_evidence else None,
+            validation_status=validation_status,
+            confidence_score=confidence_score,
             classification=old_fact.classification,
             created_by=caller_user_id,
-            metadata_json={"corrected_from_fact_id": old_fact.id, "correction_reason": correction_reason},
+            metadata_json={
+                "corrected_from_fact_id": old_fact.id,
+                "previous_value": old_fact.object_value,
+                "correction_reason": correction_reason.strip(),
+                "corrected_by": caller_user_id,
+                "corrected_at": now.isoformat(),
+                "new_evidence_quote": new_evidence_quote,
+            },
             created_at=now,
         )
 
@@ -211,32 +267,47 @@ class HistoricalReconstructionService:
         Reconstructs the full attribute state and context of an entity (Project, Decision,
         Employee, Claim) at a given valid-time and transaction-time point.
         """
-        facts = self.engine.query_bitemporal(
-            valid_at=valid_at,
-            known_at=known_at,
-            subject_entity_id=subject_entity_id,
-            caller_role=caller_role,
-            limit=500,
-        )
-
-        # Detect entity type and name from base tables if available
+        # Resolve canonical subject ID if project code, alias, or alternate ID was passed
+        canonical_subject_id = subject_entity_id
         subject_type = "UNKNOWN"
         canonical_name = None
 
-        project = self.db.query(Project).filter(Project.id == subject_entity_id).first()
+        project = self.db.query(Project).filter(
+            or_(Project.id == subject_entity_id, Project.project_code == subject_entity_id.upper())
+        ).first()
         if project:
             subject_type = "PROJECT"
             canonical_name = project.canonical_name
+            canonical_subject_id = project.id
         else:
             decision = self.db.query(CanonicalDecision).filter(CanonicalDecision.id == subject_entity_id).first()
             if decision:
                 subject_type = "DECISION"
                 canonical_name = decision.title
             else:
-                emp = self.db.query(Employee).filter(Employee.id == subject_entity_id).first()
+                emp = self.db.query(Employee).filter(
+                    or_(Employee.id == subject_entity_id, Employee.employee_id == subject_entity_id.upper())
+                ).first()
                 if emp:
                     subject_type = "EMPLOYEE"
                     canonical_name = emp.canonical_name
+                    canonical_subject_id = emp.id
+
+        facts = self.engine.query_bitemporal(
+            valid_at=valid_at,
+            known_at=known_at,
+            subject_entity_id=canonical_subject_id,
+            caller_role=caller_role,
+            limit=500,
+        )
+        if not facts and canonical_subject_id != subject_entity_id:
+            facts = self.engine.query_bitemporal(
+                valid_at=valid_at,
+                known_at=known_at,
+                subject_entity_id=subject_entity_id,
+                caller_role=caller_role,
+                limit=500,
+            )
 
         if facts and subject_type == "UNKNOWN":
             subject_type = facts[0].subject_type

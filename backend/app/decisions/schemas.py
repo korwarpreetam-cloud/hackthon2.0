@@ -204,3 +204,93 @@ class RelatedDecisionDTO(BaseModel):
     relationship_type: str  # "SUPERSEDES", "SUPERSEDED_BY", "REPLACES", "CONFLICTS_WITH", "SAME_PROJECT"
     decision_status: str
     effective_date: Optional[datetime] = None
+
+
+class DecisionComparisonEventItemDTO(BaseModel):
+    event_id: str
+    event_type: str  # "PROPOSAL", "DISCUSSION", "APPROVAL", "IMPLEMENTATION", "AMENDMENT", "REVERSAL", "SUPERSESSION"
+    title: str
+    description: str
+    valid_time: Optional[datetime] = None  # When the event was effective / occurred
+    recorded_time: Optional[datetime] = None  # When the system recorded it
+    actor_id: Optional[str] = None
+    actor_name: Optional[str] = None
+    actor_role: Optional[str] = None
+    authority_status: Optional[str] = None  # AUTHORIZED_APPROVER, PROPOSAL_ONLY, etc.
+    rationale: Optional[str] = None
+    conditions: List[str] = Field(default_factory=list)
+    source_document_id: Optional[str] = None
+    source_document_name: Optional[str] = None
+    source_type: Optional[str] = None  # PDF, MESSAGE, MEETING, TICKET, TEXT
+    source_version: Optional[int] = 1
+    exact_quote: Optional[str] = None
+    source_location: Optional[str] = None
+    evidence_validation_status: str = "SUPPORTED"
+    has_conflict_warning: bool = False
+    conflict_details: Optional[str] = None
+    is_missing_evidence: bool = False
+
+
+class DecisionComparisonEvidenceItemDTO(BaseModel):
+    evidence_id: str
+    source_document_id: Optional[str] = None
+    source_document_name: Optional[str] = None
+    source_type: Optional[str] = None
+    source_version: Optional[int] = 1
+    exact_quote: Optional[str] = None
+    source_location: Optional[str] = None
+    classification: str = "INTERNAL"
+    validation_status: str = "SUPPORTED"
+    has_conflict: bool = False
+    conflict_summary: Optional[str] = None
+    is_missing_evidence: bool = False
+
+
+class DecisionComparisonNodeDTO(BaseModel):
+    id: str
+    title: str
+    description: str
+    category: str
+    project_id: Optional[str] = None
+    project_name: Optional[str] = None
+    department: Optional[str] = None
+    lifecycle_status: str  # PROPOSED, APPROVED, IMPLEMENTED, REJECTED, SUPERSEDED, REVOKED
+    stated_status: str
+    authority_status: str
+    authority_explanation: str
+    decision_maker_id: Optional[str] = None
+    decision_maker_name: Optional[str] = None
+    approver_id: Optional[str] = None
+    approver_name: Optional[str] = None
+    proposed_amount: Optional[float] = None
+    approved_amount: Optional[float] = None
+    currency: str = "INR"
+    effective_date: Optional[datetime] = None
+    valid_time_label: str = "Unknown Date"
+    recorded_time_label: str = "Unknown Date"
+    created_at: datetime
+    updated_at: datetime
+    conditions: List[str] = Field(default_factory=list)
+    events: List[DecisionComparisonEventItemDTO] = Field(default_factory=list)
+    supporting_evidence: List[DecisionComparisonEvidenceItemDTO] = Field(default_factory=list)
+    contradicting_evidence: List[DecisionComparisonEvidenceItemDTO] = Field(default_factory=list)
+    has_conflicts: bool = False
+    conflict_notes: Optional[str] = None
+    classification: str = "INTERNAL"
+
+
+class DecisionComparisonDifferenceDTO(BaseModel):
+    field: str
+    label: str
+    values: Dict[str, Any] = Field(default_factory=dict)
+    summary: str
+
+
+class DecisionComparisonResponseDTO(BaseModel):
+    decisions: List[DecisionComparisonNodeDTO]
+    differences: List[DecisionComparisonDifferenceDTO]
+    timeline: List[DecisionComparisonEventItemDTO]
+    overall_summary: str
+    total_compared: int
+    restricted_count: int = 0
+

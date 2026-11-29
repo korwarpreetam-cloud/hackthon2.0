@@ -77,7 +77,15 @@ class GraphManagementService:
     def get_integrity_report(self, organization_id: str = "org-acme-corp") -> GraphIntegrityReportDTO:
         return self.integrity_svc.check_integrity(organization_id=organization_id)
 
-    def get_review_queue(self, organization_id: str = "org-acme-corp") -> List[RelationshipReviewQueueItem]:
+    def get_review_queue(
+        self,
+        organization_id: str = "org-acme-corp",
+        user: Optional[UserAccount] = None,
+    ) -> List[RelationshipReviewQueueItem]:
+        from backend.app.security.permission_engine import PermissionEvaluationEngine
+        from backend.app.security.enums import AccessDecision
+
+        perm_engine = PermissionEvaluationEngine(self.db)
         rels = (
             self.db.query(KnowledgeRelationship)
             .filter(
@@ -97,6 +105,20 @@ class GraphManagementService:
         for r in rels:
             src = self.db.query(KnowledgeRecord).filter(KnowledgeRecord.id == r.source_record_id).first()
             tgt = self.db.query(KnowledgeRecord).filter(KnowledgeRecord.id == r.target_record_id).first()
+
+            if user:
+                e_dec, _ = perm_engine.evaluate_resource_access(
+                    user=user,
+                    resource_org_id=r.organization_id,
+                    classification=r.classification or "INTERNAL",
+                    is_quarantined=r.is_restricted,
+                )
+                if e_dec != AccessDecision.GRANTED:
+                    continue
+                if src and perm_engine.evaluate_knowledge_record_access(user, src)[0] != AccessDecision.GRANTED:
+                    continue
+                if tgt and perm_engine.evaluate_knowledge_record_access(user, tgt)[0] != AccessDecision.GRANTED:
+                    continue
 
             src_dto = self.traversal_svc._convert_node(src) if src else None
             tgt_dto = self.traversal_svc._convert_node(tgt) if tgt else None
@@ -174,13 +196,45 @@ class GraphManagementService:
         )
         return self.traversal_svc._convert_rel(updated)
 
-    def get_relationship_by_id(self, relationship_id: str) -> Optional[RelationshipDTO]:
+    def _can_access_relationship(self, rel: KnowledgeRelationship, user: Optional[UserAccount]) -> bool:
+        if not user:
+            return True
+        from backend.app.security.permission_engine import PermissionEvaluationEngine
+        from backend.app.security.enums import AccessDecision
+
+        perm_engine = PermissionEvaluationEngine(self.db)
+        e_dec, _ = perm_engine.evaluate_resource_access(
+            user=user,
+            resource_org_id=rel.organization_id,
+            classification=rel.classification or "INTERNAL",
+            is_quarantined=rel.is_restricted,
+        )
+        if e_dec != AccessDecision.GRANTED:
+            return False
+
+        src = self.db.query(KnowledgeRecord).filter(KnowledgeRecord.id == rel.source_record_id).first()
+        tgt = self.db.query(KnowledgeRecord).filter(KnowledgeRecord.id == rel.target_record_id).first()
+        if src and perm_engine.evaluate_knowledge_record_access(user, src)[0] != AccessDecision.GRANTED:
+            return False
+        if tgt and perm_engine.evaluate_knowledge_record_access(user, tgt)[0] != AccessDecision.GRANTED:
+            return False
+        return True
+
+    def get_relationship_by_id(
+        self,
+        relationship_id: str,
+        user: Optional[UserAccount] = None,
+    ) -> Optional[RelationshipDTO]:
         rel = self.db.query(KnowledgeRelationship).filter(KnowledgeRelationship.id == relationship_id).first()
-        if not rel:
+        if not rel or not self._can_access_relationship(rel, user):
             return None
         return self.traversal_svc._convert_rel(rel)
 
-    def get_entity_relationships(self, entity_id: str) -> List[RelationshipDTO]:
+    def get_entity_relationships(
+        self,
+        entity_id: str,
+        user: Optional[UserAccount] = None,
+    ) -> List[RelationshipDTO]:
         rels = (
             self.db.query(KnowledgeRelationship)
             .filter(
@@ -191,7 +245,7 @@ class GraphManagementService:
             )
             .all()
         )
-        return [self.traversal_svc._convert_rel(r) for r in rels]
+        return [self.traversal_svc._convert_rel(r) for r in rels if self._can_access_relationship(r, user)]
 
     def seed_demo_scenario(self, organization_id: str = "org-acme-corp") -> Dict[str, Any]:
         """

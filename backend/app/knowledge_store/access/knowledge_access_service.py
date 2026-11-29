@@ -57,15 +57,15 @@ class KnowledgeAccessService:
                 )
 
     def get_allowed_classifications(self, caller_role: str) -> List[str]:
-        """Returns list of classification tiers accessible to caller_role."""
+        """Returns list of classification tiers accessible to caller_role using the shared ROLE_CLEARANCE_MAP."""
+        from backend.app.security.permission_engine import ROLE_CLEARANCE_MAP, CLASSIFICATION_LEVELS
+
         r = (caller_role or "").upper()
-        if r in ["ADMIN", "SYSTEM", "SECURITY_OFFICER", "DEVELOPER", "SERVICE"]:
-            return ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]
-        elif r in ["MANAGER", "LEAD"]:
-            return ["PUBLIC", "INTERNAL", "CONFIDENTIAL"]
-        elif r in ["INTERNAL_USER", "EMPLOYEE", "AUTHENTICATED"]:
-            return ["PUBLIC", "INTERNAL"]
-        return ["PUBLIC"]
+        level = ROLE_CLEARANCE_MAP.get(r, 1)
+        return [
+            cls for cls, cls_level in CLASSIFICATION_HIERARCHY.items()
+            if cls_level <= level
+        ]
 
     def filter_permitted_records(
         self,

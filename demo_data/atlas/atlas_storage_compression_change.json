@@ -1,0 +1,14 @@
+{
+  "ticket_id": "TICK-ATL-1044",
+  "document_id": "DOC-ATL-005",
+  "title": "Decision: Update Parquet Storage Compression from GZIP to ZSTD",
+  "project": "PRJ-ATL",
+  "classification": "INTERNAL",
+  "recorded_date": "2026-11-01T10:00:00Z",
+  "author": "Priya Patel",
+  "status": "APPROVED",
+  "supersedes_decision": "DEC-ATL-COMPRESS-GZIP",
+  "change_type": "SUPERSEDING_DECISION",
+  "summary": "Priya Patel approved updating historical archive Parquet compression from GZIP to ZSTD algorithm.",
+  "rationale": "Benchmarking demonstrated 35% faster scan times and 18% better compression ratio with ZSTD level 3 compared to legacy GZIP."
+}

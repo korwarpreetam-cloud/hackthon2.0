@@ -96,9 +96,10 @@ def test_api_canonical_creation(client):
     assert new_emp_res.status_code == status.HTTP_201_CREATED
     assert new_emp_res.json()["employee_id"] == "EMP999"
 
-    # Create new Project
+    # Create new Project (Admin role)
     new_prj_res = client.post(
         "/api/v1/context/projects",
+        headers={"X-User-Role": "ADMIN"},
         json={
             "project_code": "PRJ-SHIELD",
             "canonical_name": "Project Shield",

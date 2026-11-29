@@ -122,6 +122,8 @@ class ProjectBase(BaseModel):
 
 class ProjectCreate(ProjectBase):
     aliases: List[str] = Field(default_factory=list)
+    lead_employee_id: Optional[str] = None
+    owner_employee_id: Optional[str] = None
 
 
 class ProjectRead(ProjectBase):
@@ -129,6 +131,10 @@ class ProjectRead(ProjectBase):
     is_active: bool
     created_at: datetime
     aliases: List[str] = Field(default_factory=list)
+    lead_name: Optional[str] = None
+    resource_count: Optional[int] = 0
+    decision_count: Optional[int] = 0
+    name: Optional[str] = None
 
 
 class ProjectResolveRequest(BaseModel):

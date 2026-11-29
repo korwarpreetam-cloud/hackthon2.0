@@ -20,6 +20,7 @@ import {
   DecisionDashboardMetricsDTO,
   DecisionHistoryItemDTO,
   DecisionEvidenceItemDTO,
+  DecisionComparisonResponseDTO,
   TemporalFactDTO,
   BitemporalQueryResponse,
   HistoricalComparisonResponse,
@@ -40,9 +41,9 @@ const API_BASE = '/api/v1';
 class ApiClient {
   private role: string = 'developer';
   private userId: string = 'dev_user';
-  private token: string = 'dev_token';
+  private token: string | null = null;
 
-  setAuth(role: string, userId: string = 'dev_user', token: string = 'dev_token') {
+  setAuth(role: string, userId: string = 'dev_user', token: string | null = null) {
     this.role = role;
     this.userId = userId;
     this.token = token;
@@ -57,12 +58,15 @@ class ApiClient {
   }
 
   private getHeaders(): HeadersInit {
-    return {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${this.token}`,
       'X-User-Role': this.role,
       'X-User-Id': this.userId,
     };
+    if (this.token && this.token !== 'dev_token') {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    return headers;
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -73,6 +77,99 @@ class ApiClient {
     };
 
     const res = await fetch(url, { ...options, headers });
+    if (!res.ok) {
+      let errDetail = res.statusText;
+      try {
+        const body = await res.json();
+        if (body.detail) errDetail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      } catch (_) {}
+      throw new Error(`[HTTP ${res.status}] ${errDetail}`);
+    }
+    return res.json();
+  }
+
+  // --- Authentication & Identity ---
+  async login(username: string, password: string): Promise<any> {
+    const res = await fetch(`${API_BASE}/security/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    if (!res.ok) {
+      let errDetail = res.statusText;
+      try {
+        const body = await res.json();
+        if (body.detail) errDetail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      } catch (_) {}
+      throw new Error(errDetail);
+    }
+    return res.json();
+  }
+
+  async getCurrentUser(): Promise<any> {
+    return this.request('/security/me');
+  }
+
+  // --- Projects & Project Resources ---
+  async getProjects(): Promise<{ items: any[]; total: number }> {
+    const res = await this.request<any>('/context/projects');
+    if (Array.isArray(res)) {
+      return { items: res, total: res.length };
+    }
+    return res && res.items ? res : { items: [], total: 0 };
+  }
+
+  async getProjectDocuments(projectId: string): Promise<{ project_id: string; documents: any[]; total: number }> {
+    const res = await this.request<any>(`/context/projects/${projectId}/documents`);
+    if (Array.isArray(res)) {
+      return { project_id: projectId, documents: res, total: res.length };
+    }
+    return res;
+  }
+
+  async getProjectDecisions(projectId: string): Promise<any[]> {
+    const res = await this.request<any>(`/context/projects/${projectId}/decisions`);
+    if (Array.isArray(res)) {
+      return res;
+    }
+    return res && res.items ? res.items : [];
+  }
+
+  async createProject(data: {
+    project_code: string;
+    canonical_name?: string;
+    name?: string;
+    description?: string;
+    department?: string;
+    status?: string;
+  }): Promise<any> {
+    const payload = {
+      project_code: data.project_code,
+      canonical_name: data.canonical_name || data.name || data.project_code,
+      description: data.description,
+      department: data.department,
+      status: data.status || 'ACTIVE',
+    };
+    return this.request('/context/projects', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async uploadProjectResource(formData: FormData): Promise<any> {
+    const url = `${API_BASE}/ingestion/upload`;
+    const headers: Record<string, string> = {};
+    if (this.token && this.token !== 'dev_token') {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    } else {
+      headers['X-User-Role'] = this.role;
+      headers['X-User-Id'] = this.userId;
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
     if (!res.ok) {
       let errDetail = res.statusText;
       try {
@@ -197,10 +294,12 @@ class ApiClient {
     nodeId?: string,
     depth: number = 2,
     relType?: string,
-    verificationStatus?: string
+    verificationStatus?: string,
+    projectId?: string
   ): Promise<GraphExploreResponse> {
     const params = new URLSearchParams();
     if (nodeId) params.set('node_id', nodeId);
+    if (projectId) params.set('project_id', projectId);
     params.set('depth', depth.toString());
     if (relType && relType !== 'ALL') params.set('relationship_type', relType);
     if (verificationStatus && verificationStatus !== 'ALL') params.set('verification_status', verificationStatus);
@@ -376,6 +475,12 @@ class ApiClient {
 
   async getDecisionDetail(id: string): Promise<DecisionDetailResponseDTO> {
     return this.request<DecisionDetailResponseDTO>(`/decisions/${id}`);
+  }
+
+  async compareDecisions(ids: string[]): Promise<DecisionComparisonResponseDTO> {
+    const params = new URLSearchParams();
+    ids.forEach((id) => params.append('ids', id));
+    return this.request<DecisionComparisonResponseDTO>(`/decisions/compare?${params.toString()}`);
   }
 
   async getDecisionMetrics(): Promise<DecisionDashboardMetricsDTO> {

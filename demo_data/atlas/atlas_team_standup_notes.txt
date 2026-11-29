@@ -1,0 +1,10 @@
+Project Atlas Weekly Engineering Sync
+Date: 2026-10-18
+Classification: INTERNAL
+Lead: Priya Patel
+
+Updates:
+1. Migration of core billing ledger tables to Snowflake is 65% complete.
+2. Rahul's July memo mentioning Spark was archived in the compliance vault.
+3. Team reminds all engineers that Snowflake + dbt is the sole authorized target engine.
+4. Next milestone: Cutover of executive financial reports scheduled for December 2026.

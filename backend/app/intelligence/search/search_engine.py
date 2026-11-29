@@ -287,6 +287,23 @@ class IntelligenceSearchService:
             matched_terms = [t for t in search_terms if t.lower() in (r.title or "").lower() or t.lower() in (r.description or "").lower()]
             explanation = self._generate_explanation(r, matched_terms, search_mode)
 
+            auth_status = None
+            if r.record_type == "DECISION":
+                kd = r.decision_detail
+                if kd:
+                    auth_status = (
+                        "VERIFIED"
+                        if (kd.stated_status == "APPROVED" and kd.authority_status in ("AUTHORIZED_APPROVER", "VERIFIED"))
+                        else kd.authority_status
+                    )
+                else:
+                    if r.lifecycle_status == "PROPOSED":
+                        auth_status = "APPROVER_AUTHORITY_UNVERIFIED"
+                    elif r.lifecycle_status == "APPROVED" and (r.confidence_score or 0) >= 0.8:
+                        auth_status = "VERIFIED"
+                    else:
+                        auth_status = "UNVERIFIED"
+
             items.append(
                 SearchResultItemDTO(
                     id=r.id,
@@ -304,7 +321,7 @@ class IntelligenceSearchService:
                     is_superseded=r.lifecycle_status == "SUPERSEDED",
                     valid_at=r.effective_from,
                     asserted_at=r.recorded_at,
-                    authority_status="VERIFIED" if r.record_type == "DECISION" and r.confidence_score and r.confidence_score >= 0.8 else None,
+                    authority_status=auth_status,
                 )
             )
 
@@ -357,6 +374,17 @@ class IntelligenceSearchService:
             # Excerpt snippet around matched term
             snippet, matched = self._extract_snippet(chunk.text, search_terms)
 
+            doc_classification = "INTERNAL"
+            pol = self.db.query(DocumentAccessPolicy).filter(DocumentAccessPolicy.document_id == doc.id).first()
+            if pol and pol.classification:
+                doc_classification = pol.classification
+
+            char_offsets = None
+            if chunk.start_position is not None and chunk.end_position is not None:
+                char_offsets = {"start": chunk.start_position, "end": chunk.end_position}
+            elif chunk.text:
+                char_offsets = {"start": 0, "end": len(chunk.text)}
+
             items.append(
                 SearchResultItemDTO(
                     id=f"chunk_{chunk.id}",
@@ -370,9 +398,9 @@ class IntelligenceSearchService:
                     source_document_name=doc.title,
                     source_chunk_id=chunk.id,
                     page_number=chunk.page_number or 1,
-                    char_offsets={"start": chunk.start_position, "end": chunk.end_position},
+                    char_offsets=char_offsets,
                     exact_quote=chunk.text[:300] if search_mode == SearchMode.EVIDENCE else None,
-                    classification="INTERNAL",
+                    classification=doc_classification,
                     validation_status="SUPPORTED",
                     uncertainty_status="CONFIDENTLY_SUPPORTED",
                     valid_at=doc.recorded_at or doc.created_at,

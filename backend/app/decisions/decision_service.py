@@ -10,6 +10,7 @@ from backend.app.models.context import Employee, Project
 from backend.app.models.document import Document, DocumentChunk
 from backend.app.models.validation import EvidenceVerification
 from backend.app.models.knowledge_store import KnowledgeRecord, KnowledgeEvidenceLink, KnowledgeConflict
+from backend.app.models.temporal import TemporalFact
 from backend.app.knowledge_store.access.knowledge_access_service import KnowledgeAccessService
 from backend.app.decisions.enums import (
     DecisionLifecycleStatus,
@@ -27,6 +28,11 @@ from backend.app.decisions.schemas import (
     DecisionListItemDTO,
     DecisionDashboardMetricsDTO,
     RelatedDecisionDTO,
+    DecisionComparisonResponseDTO,
+    DecisionComparisonNodeDTO,
+    DecisionComparisonEventItemDTO,
+    DecisionComparisonEvidenceItemDTO,
+    DecisionComparisonDifferenceDTO,
 )
 from backend.app.decisions.authority_service import DecisionAuthorityService
 from backend.app.decisions.lifecycle_service import DecisionLifecycleService, InvalidTransitionError
@@ -746,3 +752,393 @@ class DecisionManagementService:
                 )
 
         return items
+
+    def compare_decisions(
+        self,
+        decision_ids: List[str],
+        caller_role: str = "INTERNAL_USER",
+    ) -> DecisionComparisonResponseDTO:
+        """
+        Deep comparison of decisions, their event lifecycles, and evidence provenance.
+        Enforces RBAC classification filtering: restricted decisions/evidence are withheld.
+        """
+        allowed_classes = self.access_service.get_allowed_classifications(caller_role)
+        nodes: List[DecisionComparisonNodeDTO] = []
+        all_events: List[DecisionComparisonEventItemDTO] = []
+        restricted_count = 0
+
+        for d_id in decision_ids:
+            cd = self.db.query(CanonicalDecision).filter(CanonicalDecision.id == d_id).first()
+            if not cd:
+                continue
+
+            if cd.classification not in allowed_classes:
+                restricted_count += 1
+                continue
+
+            # Project & Employee lookups
+            prj = self.db.query(Project).filter(Project.id == cd.project_id).first() if cd.project_id else None
+            prj_name = prj.canonical_name if prj else None
+
+            emp_appr = self.db.query(Employee).filter(Employee.id == cd.approver_id).first() if cd.approver_id else None
+            approver_name = emp_appr.canonical_name if emp_appr else cd.approver_id
+
+            emp_maker = self.db.query(Employee).filter(Employee.id == cd.maker_entity_id).first() if cd.maker_entity_id else None
+            maker_name = emp_maker.canonical_name if emp_maker else None
+
+            # Authority explanation
+            _, auth_exp, _ = self.authority_service.validate_authority(
+                approver_id_or_name=cd.approver_id,
+                department=cd.department,
+                financial_amount=cd.approved_amount or cd.proposed_amount,
+                project_id=cd.project_id,
+            )
+
+            # Reconstruct Event History
+            hist_records = (
+                self.db.query(DecisionHistory)
+                .filter(DecisionHistory.decision_id == cd.id)
+                .order_by(asc(DecisionHistory.created_at))
+                .all()
+            )
+
+            events: List[DecisionComparisonEventItemDTO] = []
+
+            # If no explicit history records, synthesize canonical proposal / creation event
+            if not hist_records:
+                initial_event_type = "APPROVAL" if cd.decision_status == DecisionLifecycleStatus.APPROVED.value else "PROPOSAL"
+                source_doc = self.db.query(Document).filter(Document.id == cd.source_document_id).first() if cd.source_document_id else None
+                ev_quote = cd.canonical_decision_text if not source_doc else source_doc.cleaned_text[:200]
+                ev_valid = cd.effective_date or cd.decided_date
+                events.append(
+                    DecisionComparisonEventItemDTO(
+                        event_id=f"ev-canon-{cd.id}",
+                        event_type=initial_event_type,
+                        title=f"{initial_event_type.capitalize()}: {cd.title}",
+                        description=cd.canonical_decision_text,
+                        valid_time=ev_valid,
+                        recorded_time=cd.created_at,
+                        actor_id=cd.approver_id,
+                        actor_name=approver_name,
+                        actor_role="APPROVER" if initial_event_type == "APPROVAL" else "PROPOSER",
+                        authority_status=cd.authority_status,
+                        rationale=cd.canonical_decision_text,
+                        conditions=cd.decision_conditions or [],
+                        source_document_id=cd.source_document_id,
+                        source_document_name=source_doc.title if source_doc else None,
+                        source_type=source_doc.source_type if source_doc else "TEXT",
+                        source_version=source_doc.version_number if source_doc else 1,
+                        exact_quote=ev_quote,
+                        source_location=f"Doc {cd.source_document_id}" if cd.source_document_id else "Knowledge Base",
+                        evidence_validation_status="SUPPORTED" if cd.source_document_id else "UNVERIFIED",
+                        has_conflict_warning=False,
+                        is_missing_evidence=cd.source_document_id is None,
+                    )
+                )
+
+            for h in hist_records:
+                # Map transition to event_type
+                n_stat = (h.new_status or "").upper()
+                if n_stat == "PROPOSED":
+                    e_type = "PROPOSAL"
+                elif n_stat in ["APPROVED", "CONDITIONALLY_APPROVED"]:
+                    e_type = "APPROVAL"
+                elif n_stat == "IMPLEMENTED":
+                    e_type = "IMPLEMENTATION"
+                elif n_stat in ["REVOKED", "REJECTED"]:
+                    e_type = "REVERSAL"
+                elif n_stat == "SUPERSEDED":
+                    e_type = "SUPERSESSION"
+                else:
+                    e_type = "DISCUSSION"
+
+                # Check evidence linked to this history item
+                doc_id = h.source_document_id or cd.source_document_id
+                doc = self.db.query(Document).filter(Document.id == doc_id).first() if doc_id else None
+
+                # Find quote from evidence
+                exact_quote = None
+                ev_status = "SUPPORTED"
+                if h.evidence_id:
+                    ev_link = self.db.query(KnowledgeEvidenceLink).filter(
+                        or_(KnowledgeEvidenceLink.id == h.evidence_id, KnowledgeEvidenceLink.evidence_id == h.evidence_id)
+                    ).first()
+                    if ev_link:
+                        exact_quote = ev_link.quoted_text
+                        ev_status = ev_link.verification_status
+                    else:
+                        ev_verif = self.db.query(EvidenceVerification).filter(
+                            or_(EvidenceVerification.id == h.evidence_id, EvidenceVerification.evidence_id == h.evidence_id)
+                        ).first()
+                        if ev_verif:
+                            exact_quote = ev_verif.quoted_text
+                            ev_status = ev_verif.verification_status
+
+                if not exact_quote and doc:
+                    exact_quote = doc.cleaned_text[:200]
+
+                actor_emp = self.db.query(Employee).filter(Employee.id == h.actor_id).first() if h.actor_id else None
+                act_name = actor_emp.canonical_name if actor_emp else h.actor_id
+
+                events.append(
+                    DecisionComparisonEventItemDTO(
+                        event_id=h.id,
+                        event_type=e_type,
+                        title=f"{e_type.capitalize()}: {h.new_status}",
+                        description=h.transition_reason,
+                        valid_time=cd.effective_date or cd.decided_date or h.created_at,
+                        recorded_time=h.created_at,
+                        actor_id=h.actor_id,
+                        actor_name=act_name,
+                        actor_role=h.actor_role,
+                        authority_status=h.authority_status or cd.authority_status,
+                        rationale=h.transition_reason,
+                        conditions=cd.decision_conditions or [],
+                        source_document_id=doc_id,
+                        source_document_name=doc.title if doc else None,
+                        source_type=doc.source_type if doc else "AUDIT_RECORD",
+                        source_version=doc.version_number if doc else 1,
+                        exact_quote=exact_quote,
+                        source_location=f"Audit Event {h.id[:8]}",
+                        evidence_validation_status=ev_status,
+                        has_conflict_warning=False,
+                        is_missing_evidence=doc_id is None and not exact_quote,
+                    )
+                )
+
+            # Supporting & Contradicting evidence for the decision
+            supporting_dtos: List[DecisionComparisonEvidenceItemDTO] = []
+            for ev_id in (cd.supporting_evidence_ids or []):
+                ev_link = self.db.query(KnowledgeEvidenceLink).filter(
+                    or_(KnowledgeEvidenceLink.id == ev_id, KnowledgeEvidenceLink.evidence_id == ev_id)
+                ).first()
+                if ev_link:
+                    doc = self.db.query(Document).filter(Document.id == ev_link.source_document_id).first()
+                    supporting_dtos.append(
+                        DecisionComparisonEvidenceItemDTO(
+                            evidence_id=ev_link.evidence_id or ev_link.id,
+                            source_document_id=ev_link.source_document_id,
+                            source_document_name=doc.title if doc else ev_link.source_document_id,
+                            source_type=doc.source_type if doc else "DOCUMENT",
+                            source_version=doc.version_number if doc else 1,
+                            exact_quote=ev_link.quoted_text,
+                            source_location=ev_link.source_chunk_id,
+                            classification="INTERNAL",
+                            validation_status=ev_link.verification_status,
+                            has_conflict=False,
+                            is_missing_evidence=False,
+                        )
+                    )
+                else:
+                    ev_verif = self.db.query(EvidenceVerification).filter(
+                        or_(EvidenceVerification.id == ev_id, EvidenceVerification.evidence_id == ev_id)
+                    ).first()
+                    if ev_verif:
+                        doc = self.db.query(Document).filter(Document.id == ev_verif.source_document_id).first()
+                        supporting_dtos.append(
+                            DecisionComparisonEvidenceItemDTO(
+                                evidence_id=ev_verif.evidence_id or ev_verif.id,
+                                source_document_id=ev_verif.source_document_id,
+                                source_document_name=doc.title if doc else ev_verif.source_document_id,
+                                source_type=doc.source_type if doc else "DOCUMENT",
+                                source_version=doc.version_number if doc else 1,
+                                exact_quote=ev_verif.quoted_text,
+                                source_location=ev_verif.source_chunk_id,
+                                classification="INTERNAL",
+                                validation_status=ev_verif.verification_status,
+                                has_conflict=False,
+                                is_missing_evidence=False,
+                            )
+                        )
+
+            # If no supporting evidence found by id but source_doc exists
+            if not supporting_dtos and cd.source_document_id:
+                doc = self.db.query(Document).filter(Document.id == cd.source_document_id).first()
+                if doc:
+                    chunk = self.db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).first()
+                    q_text = chunk.text[:240] if chunk else doc.cleaned_text[:240]
+                    supporting_dtos.append(
+                        DecisionComparisonEvidenceItemDTO(
+                            evidence_id=f"ev-doc-{doc.id[:8]}",
+                            source_document_id=doc.id,
+                            source_document_name=doc.title,
+                            source_type=doc.source_type or "DOCUMENT",
+                            source_version=doc.version_number or 1,
+                            exact_quote=q_text,
+                            source_location=chunk.id if chunk else "Doc root",
+                            classification=cd.classification,
+                            validation_status="SUPPORTED",
+                            has_conflict=False,
+                            is_missing_evidence=False,
+                        )
+                    )
+
+            if not supporting_dtos and not cd.source_document_id:
+                supporting_dtos.append(
+                    DecisionComparisonEvidenceItemDTO(
+                        evidence_id=f"missing-ev-{cd.id}",
+                        source_document_id=None,
+                        source_document_name=None,
+                        source_type=None,
+                        source_version=None,
+                        exact_quote=None,
+                        source_location=None,
+                        classification=cd.classification,
+                        validation_status="UNVERIFIED",
+                        has_conflict=False,
+                        is_missing_evidence=True,
+                    )
+                )
+
+            # Contradicting evidence
+            contradicting_dtos: List[DecisionComparisonEvidenceItemDTO] = []
+            for ev_id in (cd.contradicting_evidence_ids or []):
+                ev_verif = self.db.query(EvidenceVerification).filter(
+                    or_(EvidenceVerification.id == ev_id, EvidenceVerification.evidence_id == ev_id)
+                ).first()
+                if ev_verif:
+                    doc = self.db.query(Document).filter(Document.id == ev_verif.source_document_id).first()
+                    contradicting_dtos.append(
+                        DecisionComparisonEvidenceItemDTO(
+                            evidence_id=ev_verif.evidence_id or ev_verif.id,
+                            source_document_id=ev_verif.source_document_id,
+                            source_document_name=doc.title if doc else ev_verif.source_document_id,
+                            source_type=doc.source_type if doc else "DOCUMENT",
+                            source_version=doc.version_number if doc else 1,
+                            exact_quote=ev_verif.quoted_text,
+                            source_location=ev_verif.source_chunk_id,
+                            classification="INTERNAL",
+                            validation_status="CONTRADICTED",
+                            has_conflict=True,
+                            conflict_summary=ev_verif.validation_reason,
+                            is_missing_evidence=False,
+                        )
+                    )
+
+            # Check if this decision is contradicted by another decision or temporal facts
+            has_conflicts = len(contradicting_dtos) > 0 or cd.decision_status == DecisionLifecycleStatus.REVOKED.value or cd.superseded_by_id is not None
+
+            valid_time_str = cd.effective_date.strftime("%Y-%m-%d") if cd.effective_date else (
+                cd.decided_date.strftime("%Y-%m-%d") if cd.decided_date else "Unknown Date"
+            )
+            rec_time_str = cd.created_at.strftime("%Y-%m-%d %H:%M UTC") if cd.created_at else "Unknown Date"
+
+            node = DecisionComparisonNodeDTO(
+                id=cd.id,
+                title=cd.title,
+                description=cd.canonical_decision_text,
+                category=cd.category or "GENERAL",
+                project_id=cd.project_id,
+                project_name=prj_name,
+                department=cd.department,
+                lifecycle_status=cd.decision_status,
+                stated_status=cd.stated_status,
+                authority_status=cd.authority_status,
+                authority_explanation=auth_exp,
+                decision_maker_id=cd.maker_entity_id,
+                decision_maker_name=maker_name,
+                approver_id=cd.approver_id,
+                approver_name=approver_name,
+                proposed_amount=cd.proposed_amount,
+                approved_amount=cd.approved_amount,
+                currency=cd.currency or "INR",
+                effective_date=cd.effective_date or cd.decided_date,
+                valid_time_label=valid_time_str,
+                recorded_time_label=rec_time_str,
+                created_at=cd.created_at,
+                updated_at=cd.updated_at,
+                conditions=cd.decision_conditions or [],
+                events=events,
+                supporting_evidence=supporting_dtos,
+                contradicting_evidence=contradicting_dtos,
+                has_conflicts=has_conflicts,
+                conflict_notes=f"Decision status is {cd.decision_status}. Superseded by {cd.superseded_by_id}" if cd.superseded_by_id else None,
+                classification=cd.classification,
+            )
+            nodes.append(node)
+            all_events.extend(events)
+
+        # Compute field-by-field differences across compared nodes
+        differences: List[DecisionComparisonDifferenceDTO] = []
+        if len(nodes) >= 2:
+            # 1. Lifecycle status
+            statuses = {n.id: n.lifecycle_status for n in nodes}
+            if len(set(statuses.values())) > 1:
+                differences.append(DecisionComparisonDifferenceDTO(
+                    field="lifecycle_status",
+                    label="Lifecycle Status",
+                    values=statuses,
+                    summary="Decisions differ in lifecycle state (e.g. proposed vs approved vs revoked/superseded).",
+                ))
+
+            # 2. Authority status
+            auths = {n.id: n.authority_status for n in nodes}
+            if len(set(auths.values())) > 1:
+                differences.append(DecisionComparisonDifferenceDTO(
+                    field="authority_status",
+                    label="Authority Status",
+                    values=auths,
+                    summary="Different levels of approval authority (e.g. authorized approver vs proposal only vs unverified).",
+                ))
+
+            # 3. Approved / Proposed Amount
+            amounts = {n.id: n.approved_amount or n.proposed_amount for n in nodes}
+            if any(v is not None for v in amounts.values()):
+                differences.append(DecisionComparisonDifferenceDTO(
+                    field="financial_amount",
+                    label="Financial Budget / Commitment",
+                    values={k: f"{nodes[0].currency} {v:,.2f}" if v is not None else "None" for k, v in amounts.items()},
+                    summary="Variation in approved or requested financial budget.",
+                ))
+
+            # 4. Effective Date (Valid Time)
+            dates = {n.id: n.valid_time_label for n in nodes}
+            if len(set(dates.values())) > 1:
+                differences.append(DecisionComparisonDifferenceDTO(
+                    field="effective_date",
+                    label="Effective / Valid Date",
+                    values=dates,
+                    summary="Decisions take effect at different point-in-time intervals.",
+                ))
+
+            # 5. Conditions
+            conds = {n.id: ", ".join(n.conditions) if n.conditions else "Unconditional" for n in nodes}
+            if len(set(conds.values())) > 1:
+                differences.append(DecisionComparisonDifferenceDTO(
+                    field="conditions",
+                    label="Conditions & Caveats",
+                    values=conds,
+                    summary="Conditions or caveats vary between decisions.",
+                ))
+
+            # 6. Evidence grounding
+            ev_summary = {
+                n.id: f"{len(n.supporting_evidence)} supporting, {len(n.contradicting_evidence)} conflicting"
+                for n in nodes
+            }
+            differences.append(DecisionComparisonDifferenceDTO(
+                field="evidence_grounding",
+                label="Evidence Grounding",
+                values=ev_summary,
+                summary="Grounded source evidence counts and contradiction flags.",
+            ))
+
+        # Sort timeline by valid_time or recorded_time
+        all_events.sort(key=lambda e: e.valid_time or e.recorded_time or datetime.min)
+
+        summary = (
+            f"Comparing {len(nodes)} decision(s) across {len(differences)} key dimension(s) "
+            f"with {len(all_events)} documented event(s) in timeline."
+        )
+        if restricted_count > 0:
+            summary += f" ({restricted_count} decision(s) withheld due to {caller_role} classification policy)."
+
+        return DecisionComparisonResponseDTO(
+            decisions=nodes,
+            differences=differences,
+            timeline=all_events,
+            overall_summary=summary,
+            total_compared=len(nodes),
+            restricted_count=restricted_count,
+        )
+
